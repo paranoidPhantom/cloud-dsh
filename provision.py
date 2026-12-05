@@ -12,6 +12,18 @@ from tempfile import TemporaryDirectory
 WORKSPACE_IMAGE = 'cloud-dsh-workspace:local'
 
 
+def require_workspace_image():
+    try:
+        result = subprocess.run(['docker', 'image', 'inspect', WORKSPACE_IMAGE],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    except FileNotFoundError:
+        raise SystemExit('Docker CLI not found. Install Docker before provisioning.')
+    if result.returncode:
+        if 'no such image' in result.stderr.lower() or 'no such object' in result.stderr.lower():
+            raise SystemExit(f'Build the workspace image first: docker build -t {WORKSPACE_IMAGE} ./dsh-docker')
+        raise SystemExit(result.stderr.strip() or 'Could not inspect the workspace image.')
+
+
 def allowed_ids():
     ids = set()
     for number, line in enumerate(Path('config/allowed_ids').read_text().splitlines(), 1):
@@ -108,6 +120,8 @@ def generate(ids):
 
 if __name__ == '__main__':
     ids = allowed_ids()
+    if ids:
+        require_workspace_image()
     Path('users').mkdir(mode=0o700, exist_ok=True)
     for uid in ids:
         seed(uid)

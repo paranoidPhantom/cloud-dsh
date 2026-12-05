@@ -35,7 +35,7 @@ services:
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
       OAUTH2_PROXY_REVERSE_PROXY: "true"
       # Omit request URIs: DSH exchanges its launch token in a query string.
-      OAUTH2_PROXY_REQUEST_LOGGING_FORMAT: '{{.RequestMethod}} {{.StatusCode}} {{.RequestDuration}}'
+      OAUTH2_PROXY_REQUEST_LOGGING: "false"
       OAUTH2_PROXY_PASS_HOST_HEADER: "true"   # DSH checks the public Host
       # Session email is the verified Telegram id claim, not an email address.
       OAUTH2_PROXY_PASS_USER_HEADERS: "true"

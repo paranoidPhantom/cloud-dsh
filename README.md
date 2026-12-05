@@ -1,4 +1,4 @@
-[![AI:W WRITE](https://img.shields.io/badge/AI-WRITE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com)
+[![AI:X EXECUTE](https://img.shields.io/badge/AI-EXECUTE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com)
 
 # DSH behind Telegram login
 
@@ -22,6 +22,8 @@ docker build -t cloud-dsh-workspace:local ./dsh-docker
 2. Replace the sample in `config/allowed_ids` with one numeric Telegram user ID per line.
 3. Optionally put starter files in `template/workspace/`. Run `sudo python3 provision.py`, then `docker compose up -d --remove-orphans`. All workspaces use the same local image.
 4. Open `https://<host>/start` and sign in with Telegram. Bookmark `/start` for new browsers, account switches, or expired sessions.
+
+**`workspace-routes: invalid compose project`?** Run `sudo python3 provision.py` first and fix any error it reports. It writes `compose.override.yaml` only on success. If you pass `-f`, include both files: `docker compose -f compose.yml -f compose.override.yaml config --services` should list one `dsh-<id>` per allowed ID before you start the stack.
 
 ## Manage users
 

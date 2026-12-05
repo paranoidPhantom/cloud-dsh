@@ -7,8 +7,17 @@ const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
 const prefix = `dsh web: ${publicUrl.origin}/?token=`;
 let launchPath;
 
-// Keep the upstream entrypoint and its shutdown handling under dumb-init.
-const child = spawn('/usr/local/bin/docker-entrypoint.sh', process.argv.slice(2), {
+// Keep the upstream loopback forwarding under dumb-init. DSH's launcher must see
+// --patch before the first web option; the upstream entrypoint appends it instead.
+const port = process.env.DSH_PORT || '3080';
+const relayProcess = spawn('socat', [
+  `TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr,fork`, 'TCP:127.0.0.1:3081',
+], { stdio: ['ignore', 'ignore', 'inherit'] });
+const child = spawn('dsh', [
+  'web', ...process.argv.slice(2), '--no-open', '--port', '3081',
+  '--trusted-host', `localhost:${port}`, '--trusted-host', `127.0.0.1:${port}`,
+  '--trusted-host', publicUrl.host, '--public-url', publicUrl.origin,
+], {
   stdio: ['inherit', 'pipe', 'pipe'],
 });
 
@@ -40,12 +49,23 @@ const server = createServer((req, res) => {
   if (req.headers.host !== publicUrl.host) return res.writeHead(403).end();
   if (!launchPath) return res.writeHead(503, { 'Retry-After': '3' }).end('DSH is starting. Reload to retry.');
   res.writeHead(303, { Location: launchPath }).end();
+  console.log('Workspace redirect issued for authenticated Telegram user:', JSON.stringify({
+    telegramId: req.headers['x-forwarded-email'],
+    user: req.headers['x-forwarded-user'],
+    username: req.headers['x-forwarded-preferred-username'],
+    groups: req.headers['x-forwarded-groups'],
+  }));
 });
 
 server.listen(3082, '0.0.0.0');
-child.on('error', () => console.error('Could not start DSH entrypoint.'));
+relayProcess.on('error', () => console.error('Could not start DSH port forwarder.'));
+relayProcess.on('close', () => {
+  if (child.exitCode === null && child.signalCode === null) child.kill();
+});
+child.on('error', () => console.error('Could not start DSH.'));
 child.on('exit', () => { launchPath = undefined; });
 child.on('close', (code) => {
+  relayProcess.kill();
   server.close();
   server.closeAllConnections();
   process.exitCode = code ?? 1;
