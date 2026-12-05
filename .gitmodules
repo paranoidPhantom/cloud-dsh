@@ -1,0 +1,3 @@
+[submodule "dsh-docker"]
+	path = dsh-docker
+	url = https://github.com/devLythen/dsh-docker
