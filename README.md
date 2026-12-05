@@ -19,7 +19,7 @@ mkdir -p dsh-config workspace && sudo chown 1000:1000 dsh-config workspace
 
 1. Fill in `.env` using the [template](./.env.example). Set `PUBLIC_HOST` once, e.g. `dsh.example.com`. For that host, register `https://dsh.example.com` and `https://dsh.example.com/oauth2/callback` in @BotFather.
 2. Replace the sample in `config/allowed_ids` with one numeric Telegram user ID per line.
-3. Run `docker compose up -d --build`. Visit your HTTPS site, sign in with Telegram, then open the private one-time URL from `docker compose logs dsh` in the same browser.
+3. Run `docker compose up -d --build`. Open `https://<host>/start` and sign in with Telegram. DSH sets its own session cookie and redirects to `/`. Bookmark `/start` for new browsers or expired sessions.
 
 ## Cordis configuration
 
