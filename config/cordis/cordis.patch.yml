@@ -1,0 +1,6 @@
+# Shared web profile overrides. Leave [] for upstream defaults.
+# Example: replace [] with the following (uncommented) to set reasoning effort.
+# - id: llm-deepseek
+#   config:
+#     reasoningEffort: max
+[]

@@ -31,7 +31,7 @@ function relay(input, output) {
 relay(child.stdout, process.stdout);
 relay(child.stderr, process.stderr);
 
-// Only oauth2-proxy routes public traffic here, after its normal allowlist check.
+// The workspace router sends /start here after OAuth authentication and ID matching.
 const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');

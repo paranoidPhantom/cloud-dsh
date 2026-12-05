@@ -2,27 +2,38 @@
 
 # DSH behind Telegram login
 
-Run the DeepSeek Harness web interface with a persistent workspace. Traefik manages HTTPS; oauth2-proxy admits only Telegram users you list.
+Run DeepSeek Harness on one HTTPS hostname. Each allowlisted Telegram user gets a separate container, persistent workspace, and DSH home.
 
-`Browser → Traefik (HTTPS) → oauth2-proxy:4180 (Telegram login and allowlist) → dsh:3080`
+`Browser → Traefik (HTTPS) → oauth2-proxy (Telegram login) → workspace router → that user's DSH`
 
 ## Quickstart
 
-Use Docker Compose 2.23.1 or newer. Point your hostname at the server and leave TCP ports 80 and 443 open for Traefik.
+Use Python 3 and Docker Compose 2.23.1 or newer on the server. Point your hostname at it and leave TCP ports 80 and 443 open for Traefik.
 
 ```sh
 git clone --recurse-submodules https://github.com/paranoidPhantom/cloud-dsh.git && cd cloud-dsh
 cp .env.example .env && chmod 600 .env
 cp config/allowed_ids.example config/allowed_ids
-mkdir -p dsh-config workspace && sudo chown 1000:1000 dsh-config workspace
+docker build -t cloud-dsh-workspace:local ./dsh-docker
 ```
 
 1. Fill in `.env` using the [template](./.env.example). Set `PUBLIC_HOST` once, e.g. `dsh.example.com`. For that host, register `https://dsh.example.com` and `https://dsh.example.com/oauth2/callback` in @BotFather.
 2. Replace the sample in `config/allowed_ids` with one numeric Telegram user ID per line.
-3. Run `docker compose up -d --build`. Open `https://<host>/start` and sign in with Telegram. DSH sets its own session cookie and redirects to `/`. Bookmark `/start` for new browsers or expired sessions.
+3. Optionally put starter files in `template/workspace/`. Run `sudo python3 provision.py`, then `docker compose up -d --remove-orphans`. All workspaces use the same local image.
+4. Open `https://<host>/start` and sign in with Telegram. Bookmark `/start` for new browsers, account switches, or expired sessions.
+
+## Manage users
+
+After editing `config/allowed_ids`, rerun provisioning and `docker compose up -d --remove-orphans`. New IDs receive a copy of the template; existing workspaces are never reseeded. Removing an ID drops its routes and stops its container but keeps `users/<id>/` for recovery.
+
+`users/<id>/workspace/` holds that user’s files. The previous single-user `workspace/` and `dsh-config/` are not migrated or deleted. Assign any old data to its intended owner explicitly; never put credentials in the template.
+
+Use this shared hostname for trusted collaborators. Containers have separate storage and networks, but browsers treat all workspaces as one origin.
 
 ## Cordis configuration
 
-Edit `dsh-config/profiles/web/cordis.patch.yml` for the web profile; it reloads automatically. For shared overrides, use `dsh-config/cordis.patch.yml`, which takes precedence. Both paths are already mounted. See the [plugin settings catalog](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/config-catalog.md).
+Edit [`config/cordis/cordis.patch.yml`](./config/cordis/cordis.patch.yml) for all workspaces. Each DSH container mounts this directory read-only and applies the patch after its own settings. The template defaults to `[]` (no overrides). Keep credentials out of this shared file.
+
+For one user, edit `users/<id>/dsh-config/profiles/web/cordis.patch.yml`. A shared entry replaces that plugin’s whole `config`, not just the keys it names. See the [plugin settings catalog](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/config-catalog.md).
 
 This deployment uses [dsh-docker](https://github.com/devLythen/dsh-docker) by [devLythen](https://github.com/devLythen).

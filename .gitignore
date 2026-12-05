@@ -1,4 +1,6 @@
 .env
 config/allowed_ids
 dsh-config/
-workspace/
+/workspace/
+/users/
+/compose.override.yaml

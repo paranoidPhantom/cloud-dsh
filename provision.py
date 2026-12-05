@@ -1,0 +1,96 @@
+"""Generate the Compose override and seed new Telegram workspaces. Run from the repo root."""
+
+import json
+import os
+import re
+import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def allowed_ids():
+    ids = set()
+    for number, line in enumerate(Path('config/allowed_ids').read_text().splitlines(), 1):
+        value = line.strip()
+        if not value or value.startswith('#'):
+            continue
+        if not re.fullmatch(r'[1-9][0-9]{0,19}', value):
+            raise SystemExit(f'Invalid Telegram ID in config/allowed_ids on line {number}')
+        ids.add(value)
+    return sorted(ids)
+
+
+def seed(uid):
+    home = Path('users') / uid
+    if home.exists():
+        if not all((home / d).is_dir() for d in ('workspace', 'dsh-config')):
+            raise SystemExit(f'Incomplete workspace: {home}; repair it before provisioning')
+        return  # Never write into an existing user's files.
+    with TemporaryDirectory(dir='users') as staging:
+        new = Path(staging) / 'home'
+        new.mkdir(mode=0o700)
+        (new / 'dsh-config').mkdir(mode=0o700)
+        template = Path('template/workspace')
+        if template.is_dir():
+            shutil.copytree(template, new / 'workspace', symlinks=True)
+        else:
+            (new / 'workspace').mkdir(mode=0o700)
+        for root, dirs, files in os.walk(new):
+            for name in [*dirs, *files]:
+                os.lchown(Path(root) / name, 1000, 1000)
+        new.rename(home)
+
+
+def generate(ids):
+    services = {}
+    networks = {}
+    routers = {}
+    backends = {}
+    for uid in ids:
+        name = f'dsh-{uid}'
+        networks[name] = {}
+        services[name] = {
+            'image': 'cloud-dsh-workspace:local',
+            'pull_policy': 'never',
+            'entrypoint': ['dumb-init', '--', 'node', '/usr/local/lib/dsh-start.mjs'],
+            'command': ['--patch', '/etc/cloud-dsh/cordis/cordis.patch.yml'],
+            'restart': 'unless-stopped',
+            'networks': [name],
+            'environment': {
+                'DSH_HOME': '/dsh-home', 'DSH_PORT': '3080',
+                'DSH_PUBLIC_URL': 'https://${PUBLIC_HOST:?set in .env}',
+                'DSH_TRUSTED_HOST': '${PUBLIC_HOST:?set in .env}',
+            },
+            'volumes': [
+                './dsh-start.mjs:/usr/local/lib/dsh-start.mjs:ro',
+                './config/cordis:/etc/cloud-dsh/cordis:ro',
+                f'./users/{uid}/dsh-config:/dsh-home',
+                f'./users/{uid}/workspace:/home/node',
+            ],
+        }
+        identity = f'Header(`X-Forwarded-Email`, `{uid}`)'
+        for suffix, port in [('', 3080), ('-start', 3082)]:
+            route = name + suffix
+            routers[route] = {
+                'entryPoints': ['workspaces'], 'service': route,
+                'rule': identity + (' && Path(`/start`)' if suffix else ''),
+                'priority': 2 if suffix else 1,
+            }
+            backends[route] = {'loadBalancer': {'servers': [{'url': f'http://{name}:{port}'}]}}
+    services['workspace-router'] = {'networks': ['edge', *networks]}
+    routes = {'http': {'routers': routers, 'services': backends}}
+    # JSON is also YAML. Inline routes and services change together in one atomic write.
+    return {'services': services, 'networks': networks,
+            'configs': {'workspace-routes': {'content': json.dumps(routes)}}}
+
+
+if __name__ == '__main__':
+    ids = allowed_ids()
+    Path('users').mkdir(mode=0o700, exist_ok=True)
+    for uid in ids:
+        seed(uid)
+    with TemporaryDirectory(dir='.') as staging:
+        output = Path(staging) / 'compose.override.yaml'
+        output.write_text(json.dumps(generate(ids), indent=2) + '\n')
+        output.replace('compose.override.yaml')
+    print(f'Provisioned {len(ids)} workspaces. Apply with: docker compose up -d --remove-orphans')
