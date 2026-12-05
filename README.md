@@ -1,6 +1,7 @@
 [![AI:X EXECUTE](https://img.shields.io/badge/AI-EXECUTE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com)
 
-> This is a prototype vibe coded with GPT-6.2 Astra. I will be rewriting it in rust to AI:0 in the coming weeks, with numerous UX, and architectural improvements.
+> [!NOTE]
+> This is a prototype vibe coded with GPT-6.2 Astra. I will rewrite it in Rust to [![AI:0 ZERO](https://img.shields.io/badge/AI-ZERO-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com) in the coming weeks, after I use it for a while and gather an understanding of what needs to change. The rewrite will include numerous UX and architectural improvements.
 
 # DSH behind Telegram login
 
