@@ -2,54 +2,25 @@
 
 # DSH behind Telegram login
 
-Cloud DSH hosts the DeepSeek Harness web interface behind Telegram login, with an explicit user allowlist and a persistent workspace.
+Run the DeepSeek Harness web interface with a persistent workspace. Traefik manages HTTPS; oauth2-proxy admits only Telegram users you list.
 
-## Setup
+`Browser → Traefik (HTTPS) → oauth2-proxy:4180 (Telegram login and allowlist) → dsh:3080`
 
-Replace `REPO_URL` with this repository’s clone URL.
+## Quickstart
+
+Use Docker Compose 2.23.1 or newer. Point your hostname at the server and leave TCP ports 80 and 443 open for Traefik.
 
 ```sh
-git clone --recurse-submodules REPO_URL cloud-dsh && cd cloud-dsh
+git clone --recurse-submodules https://github.com/paranoidPhantom/cloud-dsh.git && cd cloud-dsh
 cp .env.example .env && chmod 600 .env
 cp config/allowed_ids.example config/allowed_ids
-mkdir -p dsh-config workspace
-sudo chown 1000:1000 dsh-config workspace
+mkdir -p dsh-config workspace && sudo chown 1000:1000 dsh-config workspace
 ```
 
-Edit `.env` and replace the example entry in `config/allowed_ids` with the numeric Telegram user IDs you allow.
+1. Fill in `.env` using the [template](./.env.example). Set `PUBLIC_HOST` once, e.g. `dsh.example.com`. For that host, register `https://dsh.example.com` and `https://dsh.example.com/oauth2/callback` in @BotFather.
+2. Replace the sample in `config/allowed_ids` with one numeric Telegram user ID per line.
+3. Run `docker compose up -d --build`. Visit your HTTPS site, sign in with Telegram, then open the private one-time URL from `docker compose logs dsh` in the same browser.
 
-| Configuration option | Description | Default or requirement |
-| --- | --- | --- |
-| `TELEGRAM_CLIENT_ID` | Identifies your Telegram login application. | Required |
-| `TELEGRAM_CLIENT_SECRET` | Authenticates your application to Telegram. | Required |
-| `PUBLIC_HOST` | Public DSH hostname without scheme. | Required |
-| `COOKIE_SECRET` | Protects the proxy’s session cookies. | Required |
-| `LISTEN_PORT` | Localhost port for incoming connections. | `4180` |
-| `OAUTH2_PROXY_VERSION` | Selects the proxy image tag. | `latest` |
-| `config/allowed_ids` | One numeric ID per line. | Required file |
+## Cordis configuration
 
-In @BotFather, register `https://<host>` and `https://<host>/oauth2/callback`, replacing `<host>` with `PUBLIC_HOST`.
-
-Point your HTTPS reverse proxy at `http://127.0.0.1:4180`. If you change `LISTEN_PORT`, use that port instead. Preserve the original `Host` and `Origin` headers and allow WebSocket connections.
-
-## Run
-
-```sh
-docker compose up -d --build
-docker compose logs dsh
-```
-
-Visit `https://<host>` and sign in with Telegram. In the same browser, open the one-time URL from the DSH logs to start your DSH session. Keep that URL private.
-
-## Update dsh-docker
-
-```sh
-git submodule update --remote dsh-docker
-docker compose up -d --build
-```
-
-After verifying the update, record the new submodule revision:
-
-```sh
-git add dsh-docker && git commit -m "Update dsh-docker"
-```
+Edit `dsh-config/profiles/web/cordis.patch.yml` for the web profile; it reloads automatically. For shared overrides, use `dsh-config/cordis.patch.yml`, which takes precedence. Both paths are already mounted. See the [plugin settings catalog](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/config-catalog.md).
