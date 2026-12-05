@@ -1,5 +1,7 @@
 [![AI:X EXECUTE](https://img.shields.io/badge/AI-EXECUTE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com)
 
+> This is a prototype vibe coded with GPT-6.2 Astra. I will be rewriting it in rust to AI:0 in the coming weeks, with numerous UX, and architectural improvements.
+
 # DSH behind Telegram login
 
 Run DeepSeek Harness on one HTTPS hostname. Each allowlisted Telegram user gets a separate container, persistent workspace, and DSH home.
