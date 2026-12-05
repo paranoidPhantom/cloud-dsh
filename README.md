@@ -27,6 +27,8 @@ docker build -t cloud-dsh-workspace:local ./dsh-docker
 
 ## Manage users
 
+Open `/dozzle/` to view this Compose project’s container logs. Only the **first numeric ID** in `config/allowed_ids` has access after Telegram login. Blank lines and comments do not count. To transfer access, reorder the IDs and rerun provisioning and Compose as below.
+
 After editing `config/allowed_ids`, rerun provisioning and `docker compose up -d --remove-orphans`. New IDs receive a copy of the template; existing workspaces are never reseeded. Removing an ID drops its routes and stops its container but keeps `users/<id>/` for recovery.
 
 New web profiles start with `dshmarket@1.86.1`. Edit [template/plugins.txt](./template/plugins.txt) to change the defaults: one pinned npm package per line, or an empty file for none. Provisioning installs them once, before the workspace starts; no image rebuild is needed.

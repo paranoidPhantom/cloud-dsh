@@ -25,15 +25,15 @@ def require_workspace_image():
 
 
 def allowed_ids():
-    ids = set()
+    ids = {}
     for number, line in enumerate(Path('config/allowed_ids').read_text().splitlines(), 1):
         value = line.strip()
         if not value or value.startswith('#'):
             continue
         if not re.fullmatch(r'[1-9][0-9]{0,19}', value):
             raise SystemExit(f'Invalid Telegram ID in config/allowed_ids on line {number}')
-        ids.add(value)
-    return sorted(ids)
+        ids[value] = None  # Preserve file order: the first ID administers Dozzle.
+    return list(ids)
 
 
 def install_template_plugins(dsh_home):
@@ -80,6 +80,13 @@ def generate(ids):
     networks = {}
     routers = {}
     backends = {}
+    logs_path = '(Path(`/dozzle`) || PathPrefix(`/dozzle/`))'
+    if ids:
+        routers['dozzle'] = {
+            'entryPoints': ['workspaces'], 'service': 'dozzle',
+            'rule': f'Header(`X-Forwarded-Email`, `{ids[0]}`) && {logs_path}',
+        }
+        backends['dozzle'] = {'loadBalancer': {'servers': [{'url': 'http://dozzle:8080'}]}}
     for uid in ids:
         name = f'dsh-{uid}'
         networks[name] = {}
@@ -107,7 +114,7 @@ def generate(ids):
             route = name + suffix
             routers[route] = {
                 'entryPoints': ['workspaces'], 'service': route,
-                'rule': identity + (' && Path(`/start`)' if suffix else ''),
+                'rule': identity + (' && Path(`/start`)' if suffix else f' && !{logs_path}'),
                 'priority': 2 if suffix else 1,
             }
             backends[route] = {'loadBalancer': {'servers': [{'url': f'http://{name}:{port}'}]}}
