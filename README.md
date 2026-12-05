@@ -24,3 +24,5 @@ mkdir -p dsh-config workspace && sudo chown 1000:1000 dsh-config workspace
 ## Cordis configuration
 
 Edit `dsh-config/profiles/web/cordis.patch.yml` for the web profile; it reloads automatically. For shared overrides, use `dsh-config/cordis.patch.yml`, which takes precedence. Both paths are already mounted. See the [plugin settings catalog](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/config-catalog.md).
+
+This deployment uses [dsh-docker](https://github.com/devLythen/dsh-docker) by [devLythen](https://github.com/devLythen).
