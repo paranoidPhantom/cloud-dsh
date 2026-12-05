@@ -31,6 +31,7 @@ services:
         restart: true
     command:
       - --upstream=http://127.0.0.1:8081/
+      - --custom-templates-dir=/config/oauth2-proxy
     environment:
       OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
       OAUTH2_PROXY_REVERSE_PROXY: "true"
