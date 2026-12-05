@@ -4,8 +4,12 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+
+WORKSPACE_IMAGE = 'cloud-dsh-workspace:local'
 
 
 def allowed_ids():
@@ -18,6 +22,23 @@ def allowed_ids():
             raise SystemExit(f'Invalid Telegram ID in config/allowed_ids on line {number}')
         ids.add(value)
     return sorted(ids)
+
+
+def install_template_plugins(dsh_home):
+    packages = []
+    for line in Path('template/plugins.txt').read_text().splitlines():
+        spec = line.strip()
+        if not spec or spec.startswith('#'):
+            continue
+        if not re.fullmatch(r'(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*@[0-9]+\.[0-9]+\.[0-9]+(?:-[\w.-]+)?', spec):
+            raise SystemExit(f'Expected a pinned npm package in template/plugins.txt: {spec!r}')
+        packages.append(spec)
+    if packages:
+        subprocess.run([
+            'docker', 'run', '--rm', '--pull=never', '--entrypoint', 'dsh',
+            '--volume', f'{dsh_home.resolve()}:/dsh-home', WORKSPACE_IMAGE,
+            'plugin', '--profile', 'web', 'add', '--save-exact', *packages,
+        ], check=True)
 
 
 def seed(uid):
@@ -38,6 +59,7 @@ def seed(uid):
         for root, dirs, files in os.walk(new):
             for name in [*dirs, *files]:
                 os.lchown(Path(root) / name, 1000, 1000)
+        install_template_plugins(new / 'dsh-config')
         new.rename(home)
 
 
@@ -50,7 +72,7 @@ def generate(ids):
         name = f'dsh-{uid}'
         networks[name] = {}
         services[name] = {
-            'image': 'cloud-dsh-workspace:local',
+            'image': WORKSPACE_IMAGE,
             'pull_policy': 'never',
             'entrypoint': ['dumb-init', '--', 'node', '/usr/local/lib/dsh-start.mjs'],
             'command': ['--patch', '/etc/cloud-dsh/cordis/cordis.patch.yml'],

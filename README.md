@@ -27,6 +27,8 @@ docker build -t cloud-dsh-workspace:local ./dsh-docker
 
 After editing `config/allowed_ids`, rerun provisioning and `docker compose up -d --remove-orphans`. New IDs receive a copy of the template; existing workspaces are never reseeded. Removing an ID drops its routes and stops its container but keeps `users/<id>/` for recovery.
 
+New web profiles start with `dshmarket@1.86.1`. Edit [template/plugins.txt](./template/plugins.txt) to change the defaults: one pinned npm package per line, or an empty file for none. Provisioning installs them once, before the workspace starts; no image rebuild is needed.
+
 `users/<id>/workspace/` holds that user’s files. The previous single-user `workspace/` and `dsh-config/` are not migrated or deleted. Assign any old data to its intended owner explicitly; never put credentials in the template.
 
 Use this shared hostname for trusted collaborators. Containers have separate storage and networks, but browsers treat all workspaces as one origin.
