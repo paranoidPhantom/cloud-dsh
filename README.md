@@ -14,6 +14,7 @@ Use Python 3 and Docker Compose 2.23.1 or newer on the server. Point your hostna
 git clone --recurse-submodules https://github.com/paranoidPhantom/cloud-dsh.git && cd cloud-dsh
 cp .env.example .env && chmod 600 .env
 cp config/allowed_ids.example config/allowed_ids
+cp -n config/cordis/cordis.patch.yml.example config/cordis/cordis.patch.yml
 docker build -t cloud-dsh-workspace:local ./dsh-docker
 ```
 
@@ -32,7 +33,7 @@ Use this shared hostname for trusted collaborators. Containers have separate sto
 
 ## Cordis configuration
 
-Edit [`config/cordis/cordis.patch.yml`](./config/cordis/cordis.patch.yml) for all workspaces. Each DSH container mounts this directory read-only and applies the patch after its own settings. The template defaults to `[]` (no overrides). Keep credentials out of this shared file.
+Edit `config/cordis/cordis.patch.yml` on the VPS. Git ignores this live file; the repo ships a [template](./config/cordis/cordis.patch.yml.example) with no overrides. Each workspace reads the live patch after its own settings. Keep credentials out of it.
 
 For one user, edit `users/<id>/dsh-config/profiles/web/cordis.patch.yml`. A shared entry replaces that plugin’s whole `config`, not just the keys it names. See the [plugin settings catalog](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/config-catalog.md).
 

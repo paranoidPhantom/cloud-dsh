@@ -1,4 +1,4 @@
-# Shared web profile overrides. Leave [] for upstream defaults.
+# Copy to cordis.patch.yml for local overrides. Leave [] for upstream defaults.
 # Example: replace [] with the following (uncommented) to set reasoning effort.
 # - id: llm-deepseek
 #   config:

@@ -1,5 +1,6 @@
 .env
 config/allowed_ids
+/config/cordis/cordis.patch.yml
 dsh-config/
 /workspace/
 /users/
