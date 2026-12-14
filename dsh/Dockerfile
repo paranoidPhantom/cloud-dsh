@@ -1,38 +1,8 @@
-FROM node:24.24.0-trixie-slim AS build
-
-RUN apt-get update \
-    && apt-get install --no-install-recommends --yes ca-certificates g++ git make musl-tools python3 \
-    && rm -rf /var/lib/apt/lists/*
-
-ARG DSH_COMMIT
-WORKDIR /src/dsh
-RUN git init \
-    && git fetch --depth=1 https://github.com/deepseek-ai/deepseek-harness.git "$DSH_COMMIT" \
-    && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = "$DSH_COMMIT"
-
-ENV npm_config_nodedir=/usr/local
-RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
-    && pnpm install --frozen-lockfile
-
-RUN pnpm run build:official --serial \
-    && pnpm run release:pack --family dsh --out /tmp/packed/dsh \
-    && pnpm run release:pack --family vendor --out /tmp/packed/vendor \
-    && pnpm --dir native/system run build:native \
-    && pnpm --dir native/system run build:ts \
-    && node native/system/scripts/pack-release.mjs /tmp/packed/system --current-platform-only
-
-WORKDIR /opt/dsh
-COPY install-packed.mjs /tmp/install-packed.mjs
-RUN node /tmp/install-packed.mjs /tmp/packed/*/*.tgz \
-    && npm install --no-audit --no-fund \
-    && test "$(node_modules/.bin/dsh --version)" = "$(node -p 'require("/src/dsh/apps/cli/package.json").version')"
-
 FROM node:24.24.0-trixie-slim AS runtime
 
-ARG DSH_COMMIT
+ARG DSH_VERSION=0.3.0-rc.2
 LABEL org.opencontainers.image.source="https://github.com/deepseek-ai/deepseek-harness" \
-      org.opencontainers.image.revision="$DSH_COMMIT"
+      org.opencontainers.image.version="$DSH_VERSION"
 
 RUN apt-get update \
     && apt-get install --no-install-recommends --yes \
@@ -40,16 +10,15 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o node -g node /dsh-home
 
-COPY --from=build /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
-RUN ln -s ../lib/node_modules/pnpm/bin/pnpm.mjs /usr/local/bin/pnpm
-COPY --from=build /opt/dsh/node_modules /opt/dsh/node_modules
+RUN npm install --global --no-audit --no-fund pnpm@11.28.5 \
+    && npm install --prefix /opt/dsh --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION"
 COPY dsh-start.mjs /usr/local/lib/dsh-start.mjs
 
 ENV DSH_HOME=/dsh-home
 ENV PATH=/opt/dsh/node_modules/.bin:$PATH
 WORKDIR /home/node
 USER node
-RUN dsh --version && pnpm --version
+RUN test "$(dsh --version)" = "$DSH_VERSION" && pnpm --version
 EXPOSE 3080 3082
 ENTRYPOINT ["dumb-init", "--", "node", "/usr/local/lib/dsh-start.mjs"]
 

@@ -30,11 +30,9 @@ Use `docker compose logs workspace-controller` to check provisioning errors. The
 
 ## Workspace image
 
-`sh dsh/build.sh` resolves the newest upstream `dsh-v*` tag, including prereleases, to a commit. It builds and packages the DSH CLI and web client from that checkout. For a repeatable build, pass the printed commit SHA; a tag also works. The default image uses Debian slim and includes Git/SSH, Python, Node.js, and common shell tools, but no browser or build toolchain.
+`sh dsh/build.sh` builds `cloud-dsh-workspace:local` with the published `@deepseek-ai/dsh` npm package. The version is pinned in `dsh/Dockerfile`; the build does not compile DSH from source. The default image uses Debian slim and includes Git/SSH, Python, Node.js, and common shell tools, but no browser or build toolchain.
 
-The upstream source build needs several GiB of RAM. For a small VPS, build on a larger machine for the VPS's platform and transfer `cloud-dsh-workspace:local` with `docker save` and `docker load`.
-
-For Chrome DevTools MCP, use `sh dsh/build.sh latest browser` instead. It tags the Chromium variant as the same local workspace image. In DSH's MCP settings, configure a stdio server with `npx` and args `-y chrome-devtools-mcp@latest --headless --executablePath /usr/bin/chromium`. Test it on your host before deploying: Docker may block the namespaces Chromium needs for its sandbox. Do not disable the browser sandbox or expose a DevTools port; if sandboxed launch is unavailable, use a private browser service dedicated to that workspace instead.
+For Chrome DevTools MCP, use `sh dsh/build.sh browser` instead. It tags the Chromium variant as the same local workspace image. In DSH's MCP settings, configure a stdio server with `npx` and args `-y chrome-devtools-mcp@latest --headless --executablePath /usr/bin/chromium`. Test it on your host before deploying: Docker may block the namespaces Chromium needs for its sandbox. Do not disable the browser sandbox or expose a DevTools port; if sandboxed launch is unavailable, use a private browser service dedicated to that workspace instead.
 
 ## Manage users
 
