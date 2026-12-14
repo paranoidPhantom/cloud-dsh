@@ -108,11 +108,12 @@ def generate(ids):
             ],
         }
         identity = f'Header(`X-Forwarded-Email`, `{uid}`)'
-        for suffix, port in [('', 3080), ('-start', 3082)]:
+        for suffix, port in [('', 3080), ('-root', 3082)]:
             route = name + suffix
             routers[route] = {
                 'entryPoints': ['workspaces'], 'service': route,
-                'rule': identity + (' && Path(`/start`)' if suffix else f' && !{logs_path}'),
+                'rule': identity + (' && Path(`/`) && Method(`GET`) && !QueryRegexp(`token`, `.*`)'
+                                    if suffix else f' && !{logs_path}'),
                 'priority': 2 if suffix else 1,
             }
             backends[route] = {'loadBalancer': {'servers': [{'url': f'http://{name}:{port}'}]}}

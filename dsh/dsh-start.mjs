@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
 
 const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
 const prefix = `dsh web: ${publicUrl.origin}/?token=`;
+const authRequired = Buffer.from('dsh web authentication required; reopen the URL printed by dsh web.\n');
 let launchPath;
 
 // Forward to DSH's loopback listener under dumb-init. DSH's launcher must see
@@ -28,7 +29,7 @@ function relay(input, output) {
       const token = text.slice(prefix.length);
       if (!launchPath && /^[A-Za-z0-9_-]+$/.test(token)) {
         launchPath = `/?token=${token}`;
-        output.write('dsh web: ready at /start\n');
+        output.write('dsh web: ready at /\n');
       }
       return;
     }
@@ -40,21 +41,65 @@ function relay(input, output) {
 relay(child.stdout, process.stdout);
 relay(child.stderr, process.stderr);
 
-// The workspace router sends /start here after OAuth authentication and ID matching.
-const server = createServer((req, res) => {
+function redirectToLaunch(res, headers) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  if (req.url !== '/start') return res.writeHead(404).end();
-  if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
-  if (req.headers.host !== publicUrl.host) return res.writeHead(403).end();
   if (!launchPath) return res.writeHead(503, { 'Retry-After': '3' }).end('DSH is starting. Reload to retry.');
   res.writeHead(303, { Location: launchPath }).end();
   console.log('Workspace redirect issued for authenticated Telegram user:', JSON.stringify({
-    telegramId: req.headers['x-forwarded-email'],
-    user: req.headers['x-forwarded-user'],
-    username: req.headers['x-forwarded-preferred-username'],
-    groups: req.headers['x-forwarded-groups'],
+    telegramId: headers['x-forwarded-email'],
+    user: headers['x-forwarded-user'],
+    username: headers['x-forwarded-preferred-username'],
+    groups: headers['x-forwarded-groups'],
   }));
+}
+
+// The workspace router sends GET / here after OAuth authentication and ID matching.
+// Token exchanges and other routes go directly to DSH.
+const server = createServer((req, res) => {
+  if (req.url?.split('?')[0] !== '/') return res.writeHead(404).end();
+  if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
+  if (req.headers.host !== publicUrl.host) return res.writeHead(403).end();
+  if (req.url === '/' && !launchPath) return redirectToLaunch(res, req.headers);
+
+  const upstream = request({ hostname: '127.0.0.1', port: 3081, path: req.url, headers: req.headers });
+  const fail = () => {
+    if (res.headersSent) res.destroy();
+    else res.writeHead(502).end();
+  };
+  upstream.on('error', fail);
+  upstream.setTimeout(5000, () => upstream.destroy());
+  res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
+  upstream.on('response', (response) => {
+    response.on('error', fail);
+    const passHeaders = () => res.writeHead(response.statusCode, response.headers);
+    if (req.url !== '/' || response.statusCode !== 401
+      || response.headers['content-type'] !== 'text/plain; charset=utf-8') {
+      passHeaders();
+      response.pipe(res);
+      return;
+    }
+
+    // Match DSH's session rejection without buffering arbitrary 401 bodies.
+    let body = Buffer.alloc(0);
+    response.on('data', function check(chunk) {
+      if (body.length + chunk.length <= authRequired.length) {
+        body = Buffer.concat([body, chunk]);
+        return;
+      }
+      response.off('data', check);
+      passHeaders();
+      res.write(body);
+      res.write(chunk);
+      response.pipe(res);
+    });
+    response.on('end', () => {
+      if (res.headersSent) return;
+      if (body.equals(authRequired)) return redirectToLaunch(res, req.headers);
+      passHeaders().end(body);
+    });
+  });
+  req.pipe(upstream);
 });
 
 server.listen(3082, '0.0.0.0');

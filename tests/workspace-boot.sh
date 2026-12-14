@@ -13,7 +13,7 @@ while [ "$attempt" -lt 60 ]; do
         exit 1
     fi
     # Readiness is emitted only after DSH prints the launch URL. Never print that URL.
-    if docker logs "$id" 2>&1 | grep -Fxq 'dsh web: ready at /start'; then
+    if docker logs "$id" 2>&1 | grep -Fxq 'dsh web: ready at /'; then
         docker exec -i "$id" node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { get } from 'node:http';
@@ -33,19 +33,28 @@ function request(port, path, cookie) {
     });
 }
 
-const start = await request(3082, '/start');
-assert.equal(start.statusCode, 303);
-const path = start.headers.location;
+const root = await request(3082, '/');
+assert.equal(root.statusCode, 303);
+const path = root.headers.location;
 assert.ok(/^\/\?token=[A-Za-z0-9_-]+$/.test(path), 'expected a tokenized launch path');
+assert.equal(root.headers['cache-control'], 'no-store');
+assert.equal(root.headers['referrer-policy'], 'no-referrer');
 
 const port = process.env.DSH_PORT || '3080';
 const login = await request(port, path);
 assert.equal(login.statusCode, 303);
+assert.ok(['./', '/'].includes(login.headers.location), 'expected DSH to redirect back to /');
 const cookie = login.headers['set-cookie']?.[0]?.split(';')[0];
 assert.ok(cookie, 'launch token exchange did not issue a session cookie');
-const page = await request(port, '/', cookie);
+const page = await request(3082, '/', cookie);
 assert.equal(page.statusCode, 200);
 assert.ok(page.headers['content-type']?.startsWith('text/html'), 'expected the DSH web page');
+
+const invalidCookie = `${cookie.split('=')[0]}=invalid`;
+const renewal = await request(3082, '/', invalidCookie);
+assert.equal(renewal.statusCode, 303);
+assert.ok(renewal.headers.location === path, 'expected renewal using the launch path');
+assert.equal((await request(port, '/?token=invalid')).statusCode, 401);
 JS
         if docker logs "$id" 2>&1 | grep -Eiq '[?&]token='; then
             echo "$service: launch token found in logs" >&2
