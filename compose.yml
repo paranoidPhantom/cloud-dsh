@@ -104,6 +104,11 @@ services:
       - active-allowlist:/allowlist
       - /var/run/docker.sock:/var/run/docker.sock
 
+  workspace-image:
+    profiles: [workspace-image]
+    image: cloud-dsh-workspace:local
+    build: ./dsh
+
   dozzle:
     image: amir20/dozzle:latest
     labels:

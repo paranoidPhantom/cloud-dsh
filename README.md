@@ -18,21 +18,18 @@ git clone https://github.com/paranoidPhantom/cloud-dsh.git && cd cloud-dsh
 cp .env.example .env && chmod 600 .env
 cp config/allowed_ids.example config/allowed_ids
 cp -n config/cordis/cordis.patch.yml.example config/cordis/cordis.patch.yml
-sh dsh/build.sh
 ```
 
 1. Fill in `.env` using the [template](./.env.example). Set `PUBLIC_HOST` once, e.g. `dsh.example.com`. For that host, register `https://dsh.example.com` and `https://dsh.example.com/oauth2/callback` in @BotFather.
 2. Replace the sample in `config/allowed_ids` with one numeric Telegram user ID per line.
-3. Optionally put starter files in `template/workspace/`, then run `docker compose up -d`. The workspace controller creates the per-user containers from the local image.
+3. Optionally put starter files in `template/workspace/`. Run `docker compose build workspace-image`, then `docker compose up -d`. The workspace controller creates the per-user containers from the local image.
 4. Open `https://<host>/` and sign in with Telegram. An expired DSH session renews automatically while your Telegram session is valid.
 
 Use `docker compose logs workspace-controller` to check provisioning errors. The controller has write access to the Docker socket, which is effectively root access on a rootful Docker host. Do not give workspace containers access to the socket.
 
 ## Workspace image
 
-`sh dsh/build.sh` builds `cloud-dsh-workspace:local` with the published `@deepseek-ai/dsh` npm package. The version is pinned in `dsh/Dockerfile`; the build does not compile DSH from source. The default image uses Debian slim and includes Git/SSH, Python, Node.js, and common shell tools, but no browser or build toolchain.
-
-For Chrome DevTools MCP, use `sh dsh/build.sh browser` instead. It tags the Chromium variant as the same local workspace image. In DSH's MCP settings, configure a stdio server with `npx` and args `-y chrome-devtools-mcp@latest --headless --executablePath /usr/bin/chromium`. Test it on your host before deploying: Docker may block the namespaces Chromium needs for its sandbox. Do not disable the browser sandbox or expose a DevTools port; if sandboxed launch is unavailable, use a private browser service dedicated to that workspace instead.
+`docker compose build workspace-image` builds `cloud-dsh-workspace:local` with the published `@deepseek-ai/dsh` npm package. The version is pinned in `dsh/Dockerfile`; the build does not compile DSH from source. The image uses Debian slim and includes Git/SSH, Python, Node.js, and common shell tools, but no browser or build toolchain.
 
 ## Manage users
 

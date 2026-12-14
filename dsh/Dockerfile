@@ -1,4 +1,4 @@
-FROM node:24.24.0-trixie-slim AS runtime
+FROM node:24.24.0-trixie-slim
 
 ARG DSH_VERSION=0.3.0-rc.2
 LABEL org.opencontainers.image.source="https://github.com/deepseek-ai/deepseek-harness" \
@@ -21,12 +21,3 @@ USER node
 RUN test "$(dsh --version)" = "$DSH_VERSION" && pnpm --version
 EXPOSE 3080 3082
 ENTRYPOINT ["dumb-init", "--", "node", "/usr/local/lib/dsh-start.mjs"]
-
-FROM runtime AS browser
-USER root
-RUN apt-get update \
-    && apt-get install --no-install-recommends --yes chromium chromium-sandbox fonts-liberation \
-    && rm -rf /var/lib/apt/lists/*
-USER node
-
-FROM runtime AS workspace
