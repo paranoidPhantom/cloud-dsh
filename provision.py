@@ -20,7 +20,7 @@ def require_workspace_image():
         raise SystemExit('Docker CLI not found. Install Docker before provisioning.')
     if result.returncode:
         if 'no such image' in result.stderr.lower() or 'no such object' in result.stderr.lower():
-            raise SystemExit(f'Build the workspace image first: docker build -t {WORKSPACE_IMAGE} ./dsh-docker')
+            raise SystemExit('Build the workspace image first: sh dsh/build.sh')
         raise SystemExit(result.stderr.strip() or 'Could not inspect the workspace image.')
 
 
@@ -93,7 +93,6 @@ def generate(ids):
         services[name] = {
             'image': WORKSPACE_IMAGE,
             'pull_policy': 'never',
-            'entrypoint': ['dumb-init', '--', 'node', '/usr/local/lib/dsh-start.mjs'],
             'command': ['--patch', '/etc/cloud-dsh/cordis/cordis.patch.yml'],
             'restart': 'unless-stopped',
             'networks': [name],
@@ -103,7 +102,6 @@ def generate(ids):
                 'DSH_TRUSTED_HOST': '${PUBLIC_HOST:?set in .env}',
             },
             'volumes': [
-                './dsh-start.mjs:/usr/local/lib/dsh-start.mjs:ro',
                 './config/cordis:/etc/cloud-dsh/cordis:ro',
                 f'./users/{uid}/dsh-config:/dsh-home',
                 f'./users/{uid}/workspace:/home/node',
