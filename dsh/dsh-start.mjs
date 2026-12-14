@@ -5,7 +5,6 @@ import { stripVTControlCharacters } from 'node:util';
 
 const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
 const prefix = `dsh web: ${publicUrl.origin}/?token=`;
-const authRequired = Buffer.from('dsh web authentication required; reopen the URL printed by dsh web.\n');
 let launchPath;
 
 // Forward to DSH's loopback listener under dumb-init. DSH's launcher must see
@@ -57,6 +56,9 @@ function redirectToLaunch(res, headers) {
 // The workspace router sends GET / here after OAuth authentication and ID matching.
 // Token exchanges and other routes go directly to DSH.
 const server = createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/healthz' && req.socket.remoteAddress === '127.0.0.1') {
+    return res.writeHead(launchPath ? 204 : 503).end();
+  }
   if (req.url?.split('?')[0] !== '/') return res.writeHead(404).end();
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
   if (req.headers.host !== publicUrl.host) return res.writeHead(403).end();
@@ -72,32 +74,12 @@ const server = createServer((req, res) => {
   res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
   upstream.on('response', (response) => {
     response.on('error', fail);
-    const passHeaders = () => res.writeHead(response.statusCode, response.headers);
-    if (req.url !== '/' || response.statusCode !== 401
-      || response.headers['content-type'] !== 'text/plain; charset=utf-8') {
-      passHeaders();
-      response.pipe(res);
-      return;
+    if (req.url === '/' && response.statusCode === 401) {
+      response.resume();
+      return redirectToLaunch(res, req.headers);
     }
-
-    // Match DSH's session rejection without buffering arbitrary 401 bodies.
-    let body = Buffer.alloc(0);
-    response.on('data', function check(chunk) {
-      if (body.length + chunk.length <= authRequired.length) {
-        body = Buffer.concat([body, chunk]);
-        return;
-      }
-      response.off('data', check);
-      passHeaders();
-      res.write(body);
-      res.write(chunk);
-      response.pipe(res);
-    });
-    response.on('end', () => {
-      if (res.headersSent) return;
-      if (body.equals(authRequired)) return redirectToLaunch(res, req.headers);
-      passHeaders().end(body);
-    });
+    res.writeHead(response.statusCode, response.headers);
+    response.pipe(res);
   });
   req.pipe(upstream);
 });

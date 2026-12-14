@@ -1,0 +1,110 @@
+import { request } from 'node:http';
+
+export const projectLabel = 'cloud-dsh.project';
+export const userLabel = 'cloud-dsh.user';
+export const kindLabel = 'cloud-dsh.kind';
+const composeProject = 'com.docker.compose.project';
+const composeService = 'com.docker.compose.service';
+
+type Resource = { Id: string; Labels: Record<string, string> };
+export type Network = Resource & { Name: string };
+export type Container = {
+  Id: string;
+  State: { Status: string; Health?: { Status: string } };
+  Mounts: { Destination: string; Source: string }[];
+  NetworkSettings: { Networks: Record<string, { NetworkID: string }> };
+};
+
+function api<T>(method: string, path: string, body?: object, timeout = 10_000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const req = request({
+      socketPath: '/var/run/docker.sock', method, path: `/v1.44${path}`,
+      signal: AbortSignal.timeout(timeout),
+      headers: data === undefined ? undefined : {
+        'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data),
+      },
+    }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { text += chunk; });
+      res.on('error', reject);
+      res.on('end', () => {
+        try {
+          const result = text ? JSON.parse(text) : undefined;
+          if (res.statusCode! >= 400) {
+            reject(new Error(`Docker ${method} ${path}: ${result?.message ?? res.statusCode}`));
+          } else {
+            resolve(result as T);
+          }
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.end(data);
+  });
+}
+
+function labelsFilter(label: string, value: string): string {
+  return encodeURIComponent(JSON.stringify({ label: [`${label}=${value}`] }));
+}
+
+export async function composeContainer(project: string, service: string): Promise<Container> {
+  const containers = await api<Resource[]>('GET', `/containers/json?filters=${labelsFilter(composeProject, project)}`);
+  const matches = containers.filter(item => item.Labels[composeService] === service);
+  if (matches.length !== 1) throw new Error(`Expected one running Compose service: ${service}`);
+  return inspect(matches[0].Id);
+}
+
+export function inspect(id: string): Promise<Container> {
+  return api('GET', `/containers/${id}/json`);
+}
+
+export function managedContainers(project: string): Promise<Resource[]> {
+  return api('GET', `/containers/json?all=1&filters=${labelsFilter(projectLabel, project)}`);
+}
+
+export function managedNetworks(project: string): Promise<Network[]> {
+  return api('GET', `/networks?filters=${labelsFilter(projectLabel, project)}`);
+}
+
+export async function createNetwork(name: string, labels: Record<string, string>): Promise<Network> {
+  const result = await api<{ Id: string }>('POST', '/networks/create', { Name: name, Driver: 'bridge', Labels: labels });
+  return { Id: result.Id, Name: name, Labels: labels };
+}
+
+export function connect(network: Network, id: string): Promise<void> {
+  return api('POST', `/networks/${network.Id}/connect`, { Container: id });
+}
+
+export function disconnect(network: Network, id: string): Promise<void> {
+  return api('POST', `/networks/${network.Id}/disconnect`, { Container: id });
+}
+
+export function removeNetwork(network: Network): Promise<void> {
+  return api('DELETE', `/networks/${network.Id}`);
+}
+
+export function createContainer(name: string, config: object): Promise<{ Id: string }> {
+  const query = name ? `?name=${encodeURIComponent(name)}` : '';
+  return api('POST', `/containers/create${query}`, config);
+}
+
+export function start(id: string): Promise<void> {
+  return api('POST', `/containers/${id}/start`);
+}
+
+export function stop(id: string): Promise<void> {
+  return api('POST', `/containers/${id}/stop?t=5`);
+}
+
+export function remove(id: string, force = false): Promise<void> {
+  return api('DELETE', `/containers/${id}?force=${force ? 1 : 0}`);
+}
+
+export async function wait(id: string): Promise<number> {
+  const result = await api<{ StatusCode: number }>('POST', `/containers/${id}/wait?condition=not-running`, undefined, 45_000);
+  return result.StatusCode;
+}

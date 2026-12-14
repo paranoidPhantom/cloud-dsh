@@ -1,19 +1,29 @@
 #!/bin/sh
-# Run from a provisioned repo. Starts one workspace without touching the public proxy.
+# Run against a running Compose stack. Checks one controller-managed workspace.
 set -eu
 case "${1:-}" in ''|*[!0-9]*) echo 'Usage: sh tests/workspace-boot.sh TELEGRAM_ID' >&2; exit 2;; esac
-service="dsh-$1"
-docker compose up -d "$service"
-id=$(docker compose ps -aq "$service")
+controller=$(docker compose ps -q workspace-controller)
+if [ -z "$controller" ]; then
+    echo 'Start the stack with docker compose up -d first.' >&2
+    exit 1
+fi
+project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$controller")
+service="$project-dsh-$1"
 attempt=0
 while [ "$attempt" -lt 60 ]; do
+    id=$(docker ps -aq --filter "name=^/${service}$" --filter "label=cloud-dsh.project=$project")
+    if [ -z "$id" ]; then
+        attempt=$((attempt + 1))
+        sleep 2
+        continue
+    fi
     state=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id")
-    if [ "$state" != 'running 0' ]; then
+    if [ "$state" != 'running 0' ] && [ "$state" != 'created 0' ]; then
         echo "$service: expected running with no restarts, got $state" >&2
         exit 1
     fi
-    # Readiness is emitted only after DSH prints the launch URL. Never print that URL.
-    if docker logs "$id" 2>&1 | grep -Fxq 'dsh web: ready at /'; then
+    # The health check succeeds only after DSH prints the launch URL. Never print that URL.
+    if [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ]; then
         docker exec -i "$id" node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { get } from 'node:http';
