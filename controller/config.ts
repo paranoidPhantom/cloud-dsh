@@ -17,6 +17,7 @@ export function parseIds(text: string): string[] {
 }
 
 export function routes(ids: string[], ready: Map<string, string>): object {
+  if (ids.length === 0) return {};
   const routers: Record<string, object> = {};
   const services: Record<string, object> = {};
   const logsPath = '(Path(`/dozzle`) || PathPrefix(`/dozzle/`))';

@@ -33,7 +33,7 @@ export function apply(ctx) {
   }, { prepend: true });
 
   ctx.on('connection/request', async (req, res, next) => {
-    const operation = req.url?.split('?')[0]?.split('.').at(-1);
+    const operation = req.url?.split('?')[0]?.split('/').at(-1);
     const counts = req.method === 'POST' && !readOnlyCalls.has(operation);
     if (counts) touch();
     try { await next(); } finally { if (counts) touch(); }
