@@ -52,7 +52,6 @@ async function reconcile(): Promise<void> {
     const { State } = await inspect(id);
     if (State.Status !== 'running' || State.Health?.Status !== 'healthy') continue;
     const activity = wakeRequests.has(uid) ? 'wake-requested' : await claimIdle(id).catch(() => 'probe-failed');
-    console.log(`Workspace ${uid} idle check: ${activity}`);
     if (activity === 'idle') {
       readyIds.delete(uid);
       await stop(id).catch(err => console.error(`Could not stop idle workspace ${uid}:`, err));
