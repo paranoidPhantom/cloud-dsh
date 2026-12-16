@@ -1,7 +1,8 @@
 import { watch } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import {
-  composeContainer, connect, createNetwork, disconnect, inspect, kindLabel, managedContainers,
+  claimIdle, composeContainer, connect, createNetwork, disconnect, inspect, kindLabel, managedContainers,
   managedNetworks, projectLabel, remove, removeNetwork, start, stop, userLabel,
 } from './docker.ts';
 import { activeAllowlist, allowlist, configDir, parseIds, publishRoutes, writeIfChanged } from './config.ts';
@@ -13,7 +14,11 @@ if (!project || !publicHost) throw new Error('PROJECT_NAME and PUBLIC_HOST are r
 const projectName = project;
 const host = publicHost;
 const readyFile = '/tmp/controller-ready';
+const socketPath = '/wake/controller.sock';
 await rm(readyFile, { force: true });
+await rm(socketPath, { force: true });
+let readyIds = new Set<string>();
+const wakeRequests = new Set<string>();
 
 function labels(uid: string, kind: string): Record<string, string> {
   return { [projectLabel]: projectName, [userLabel]: uid, [kindLabel]: kind };
@@ -23,6 +28,7 @@ async function reconcile(): Promise<void> {
   // Validate the whole file before making changes, including updates to OAuth's copy.
   const ids = parseIds(await readFile(allowlist, 'utf8'));
   const desired = new Set(ids);
+  for (const uid of wakeRequests) if (!desired.has(uid)) wakeRequests.delete(uid);
   const router = await composeContainer(projectName, 'workspace-router');
   const controller = await composeContainer(projectName, 'workspace-controller');
   const hostUsers = controller.Mounts.find(mount => mount.Destination === '/users')?.Source;
@@ -37,18 +43,24 @@ async function reconcile(): Promise<void> {
   const userNetworks = new Map(networks.filter(item => item.Labels[kindLabel] === 'network')
     .map(item => [item.Labels[userLabel], item]));
 
-  // Only publish routes for users present in this snapshot with healthy workspaces.
+  // Only publish direct workspace routes for healthy containers in this snapshot.
   const ready = new Map<string, string>();
   for (const uid of ids) {
     const id = workspaces.get(uid);
     const network = userNetworks.get(uid);
     if (!id || !network || !attached.has(network.Id)) continue;
     const { State } = await inspect(id);
-    if (State.Status === 'running' && State.Health?.Status === 'healthy') {
-      ready.set(uid, `${projectName}-dsh-${uid}`);
+    if (State.Status !== 'running' || State.Health?.Status !== 'healthy') continue;
+    if (!wakeRequests.has(uid) && await claimIdle(id).catch(() => false)) {
+      readyIds.delete(uid);
+      await stop(id).catch(err => console.error(`Could not stop idle workspace ${uid}:`, err));
+      continue;
     }
+    ready.set(uid, `${projectName}-dsh-${uid}`);
+    wakeRequests.delete(uid);
   }
   await publishRoutes(ids, ready);
+  readyIds = new Set(ready.keys());
   await writeIfChanged(activeAllowlist, ids.length ? `${ids.join('\n')}\n` : '');
   await writeFile(readyFile, '');
 
@@ -70,6 +82,7 @@ async function reconcile(): Promise<void> {
 
   for (const uid of ids) {
     if (shuttingDown) break;
+    if (!wakeRequests.has(uid)) continue;
     try {
       const name = `${projectName}-dsh-${uid}`;
       let id = workspaces.get(uid);
@@ -130,11 +143,32 @@ function watchAllowlist() {
 
 const watcher = watchAllowlist();
 const poll = setInterval(schedule, 3000);
+const wakeServer = createServer(async (req, res) => {
+  const uid = req.url?.slice(1);
+  if (!uid || !/^[1-9][0-9]{0,19}$/.test(uid) || (req.method !== 'POST' && req.method !== 'GET')) {
+    return res.writeHead(404).end();
+  }
+  try {
+    if (shuttingDown) return res.writeHead(503).end();
+    const ids = parseIds(await readFile(allowlist, 'utf8'));
+    if (!ids.includes(uid)) return res.writeHead(404).end();
+    if (shuttingDown) return res.writeHead(503).end();
+    if (req.method === 'POST') {
+      wakeRequests.add(uid);
+      schedule();
+    }
+    res.writeHead(readyIds.has(uid) ? 204 : 202).end();
+  } catch {
+    res.writeHead(503).end();
+  }
+});
+wakeServer.listen(socketPath);
 schedule();
 
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  wakeServer.close();
   watcher?.close();
   clearInterval(poll);
   clearTimeout(debounce);

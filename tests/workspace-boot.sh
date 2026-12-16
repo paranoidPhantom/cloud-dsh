@@ -9,6 +9,19 @@ if [ -z "$controller" ]; then
 fi
 project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$controller")
 service="$project-dsh-$1"
+docker exec -i "$controller" node --input-type=module - "$1" <<'JS'
+import { request } from 'node:http';
+
+const req = request({ socketPath: '/wake/controller.sock', path: `/${process.argv[2]}`, method: 'POST',
+    signal: AbortSignal.timeout(5000) }, res => {
+    res.resume();
+    if (res.statusCode !== 202 && res.statusCode !== 204) {
+        console.error(`Wake request failed: HTTP ${res.statusCode}`);
+        process.exitCode = 1;
+    }
+});
+req.end();
+JS
 attempt=0
 while [ "$attempt" -lt 60 ]; do
     id=$(docker ps -aq --filter "name=^/${service}$" --filter "label=cloud-dsh.project=$project")
@@ -18,6 +31,11 @@ while [ "$attempt" -lt 60 ]; do
         continue
     fi
     state=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id")
+    if [ "$state" = 'exited 0' ]; then
+        attempt=$((attempt + 1))
+        sleep 2
+        continue
+    fi
     if [ "$state" != 'running 0' ] && [ "$state" != 'created 0' ]; then
         echo "$service: expected running with no restarts, got $state" >&2
         exit 1
@@ -52,6 +70,8 @@ function launchPath(page) {
     assert.equal(page.headers.location, undefined, 'expected a document, not a redirect');
     assert.equal(page.headers['cache-control'], 'no-store');
     assert.equal(page.headers['referrer-policy'], 'no-referrer');
+    assert.match(page.body, /<h1>Opening your workspace<\/h1>/);
+    assert.match(page.body, /<svg class="mark"/);
     const path = page.body.match(/id="continue" href="(\/\?token=[A-Za-z0-9_-]+)"/)?.[1];
     assert.ok(path, 'expected a tokenized launch link');
     return path;

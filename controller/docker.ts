@@ -104,6 +104,17 @@ export function remove(id: string, force = false): Promise<void> {
   return api('DELETE', `/containers/${id}?force=${force ? 1 : 0}`);
 }
 
+export async function claimIdle(id: string): Promise<boolean> {
+  const { Id } = await api<{ Id: string }>('POST', `/containers/${id}/exec`, {
+    User: '1000:1000',
+    Cmd: ['/usr/bin/curl', '--disable', '--noproxy', '*', '--fail', '--silent', '--max-time', '2', '--output', '/dev/null',
+      '--request', 'POST', 'http://127.0.0.1:3083/idle/claim'],
+  });
+  await api('POST', `/exec/${Id}/start`, { Detach: false, Tty: false }, 3500);
+  const result = await api<{ Running: boolean; ExitCode: number | null }>('GET', `/exec/${Id}/json`);
+  return result.Running === false && result.ExitCode === 0;
+}
+
 export async function wait(id: string): Promise<number> {
   const result = await api<{ StatusCode: number }>('POST', `/containers/${id}/wait?condition=not-running`, undefined, 45_000);
   return result.StatusCode;

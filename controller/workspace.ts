@@ -92,6 +92,7 @@ export function createWorkspace(name: string, uid: string, network: Network, lab
       RestartPolicy: { Name: 'unless-stopped' },
       Mounts: [
         { Type: 'bind', Source: join(hostConfig, 'cordis'), Target: '/etc/cloud-dsh/cordis', ReadOnly: true },
+        { Type: 'bind', Source: join(hostConfig, 'oauth2-proxy', 'sign_in.html'), Target: '/etc/cloud-dsh/sign_in.html', ReadOnly: true },
         { Type: 'bind', Source: join(hostUsers, uid, 'dsh-config'), Target: '/dsh-home' },
         { Type: 'bind', Source: join(hostUsers, uid, 'workspace'), Target: '/home/node' },
       ],

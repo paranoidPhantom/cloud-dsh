@@ -12,7 +12,7 @@ RUN apt-get update \
 
 RUN npm install --global --no-audit --no-fund pnpm@10.34.10 \
     && npm install --prefix /opt/dsh --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION"
-COPY dsh-start.mjs /usr/local/lib/dsh-start.mjs
+COPY dsh-start.mjs workspace-page.mjs activity.patch.yml activity.mjs /usr/local/lib/
 
 ENV DSH_HOME=/dsh-home
 ENV PATH=/opt/dsh/node_modules/.bin:$PATH

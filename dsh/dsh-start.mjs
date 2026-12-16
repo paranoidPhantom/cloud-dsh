@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
+import { buttonStyle, workspacePage } from './workspace-page.mjs';
 
 const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
 const prefix = `dsh web: ${publicUrl.origin}/?token=`;
@@ -15,7 +15,7 @@ const relayProcess = spawn('socat', [
   `TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr,fork`, 'TCP:127.0.0.1:3081',
 ], { stdio: ['ignore', 'ignore', 'inherit'] });
 const child = spawn('dsh', [
-  'web', ...process.argv.slice(2), '--no-open', '--port', '3081',
+  'web', ...process.argv.slice(2), '--patch', '/usr/local/lib/activity.patch.yml', '--no-open', '--port', '3081',
   '--trusted-host', `localhost:${port}`, '--trusted-host', `127.0.0.1:${port}`,
   '--trusted-host', publicUrl.host, '--public-url', publicUrl.origin,
 ], {
@@ -44,22 +44,18 @@ relay(child.stderr, process.stderr);
 // Start a new navigation from a committed same-origin document so DSH's
 // SameSite=Strict cookie can be sent after the launch-token exchange.
 const launchScript = "window.addEventListener('load', () => location.replace(document.getElementById('continue').href));";
-const launchScriptHash = createHash('sha256').update(launchScript).digest('base64');
 
 function showLaunchPage(res, headers) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!launchPath) return res.writeHead(503, { 'Retry-After': '3' }).end('DSH is starting. Reload to retry.');
-  res.writeHead(200, {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': `default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'sha256-${launchScriptHash}'`,
-  }).end(`<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<title>Opening workspace</title>
-<p><a id="continue" href="${launchPath}">Continue to workspace</a></p>
-<script>${launchScript}</script>
-</html>`);
+  workspacePage(res, 200, {
+    title: 'Opening your workspace',
+    body: `<p class="description">Your private DeepSeek Harness workspace is ready.</p>
+<a class="button" id="continue" href="${launchPath}">Continue to workspace</a>`,
+    script: launchScript,
+    style: buttonStyle,
+  });
   console.log('Workspace launch page issued for authenticated Telegram user:', JSON.stringify({
     telegramId: headers['x-forwarded-email'],
     user: headers['x-forwarded-user'],

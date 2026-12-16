@@ -28,18 +28,24 @@ export function routes(ids: string[], ready: Map<string, string>): object {
     services.dozzle = { loadBalancer: { servers: [{ url: 'http://dozzle:8080' }] } };
   }
   for (const uid of ids) {
+    const identity = `Header(\`X-Forwarded-Email\`, \`${uid}\`)`;
+    const root = 'Path(`/`) && Method(`GET`) && !QueryRegexp(`token`, `.*`)';
+    routers[`wake-${uid}`] = {
+      entryPoints: ['workspaces'], service: 'workspace-wake', priority: 1,
+      rule: `${identity} && (${root} || Path(\`/_cloud-dsh/status\`))`,
+    };
     const host = ready.get(uid);
     if (!host) continue;
-    const identity = `Header(\`X-Forwarded-Email\`, \`${uid}\`)`;
     for (const [suffix, port] of [['', 3080], ['-root', 3082]] as const) {
       const service = `dsh-${uid}${suffix}`;
       routers[service] = {
-        entryPoints: ['workspaces'], service, priority: suffix ? 2 : 1,
-        rule: identity + (suffix ? ' && Path(`/`) && Method(`GET`) && !QueryRegexp(`token`, `.*`)' : ` && !${logsPath}`),
+        entryPoints: ['workspaces'], service, priority: suffix ? 3 : 2,
+        rule: identity + (suffix ? ` && ${root}` : ` && !${logsPath} && !Path(\`/_cloud-dsh/status\`)`),
       };
       services[service] = { loadBalancer: { servers: [{ url: `http://${host}:${port}` }] } };
     }
   }
+  if (ids.length) services['workspace-wake'] = { loadBalancer: { servers: [{ url: 'http://127.0.0.1:8082' }] } };
   return { http: { routers, services } };
 }
 

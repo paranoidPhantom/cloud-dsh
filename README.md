@@ -28,7 +28,7 @@ cp -n config/cordis/cordis.patch.yml.example config/cordis/cordis.patch.yml
 
 1. Fill in `.env` using the [template](./.env.example). Set `PUBLIC_HOST` once, e.g. `dsh.example.com`. For that host, register `https://dsh.example.com` and `https://dsh.example.com/oauth2/callback` in @BotFather.
 2. Replace the sample in `config/allowed_ids` with one numeric Telegram user ID per line.
-3. Optionally put starter files in `template/workspace/`. Run `docker compose build workspace-image`, then `docker compose up -d`. The workspace controller creates the per-user containers from the local image.
+3. Optionally put starter files in `template/workspace/`. Run `docker compose build workspace-image`, then `docker compose up -d`. The workspace controller uses the local image when it creates a workspace on first access.
 4. Open `https://<host>/` and sign in with Telegram. An expired DSH session renews automatically while your Telegram session is valid.
 
 Use `docker compose logs workspace-controller` to check provisioning errors. The controller has write access to the Docker socket, which is effectively root access on a rootful Docker host. Do not give workspace containers access to the socket.
@@ -41,7 +41,9 @@ Use `docker compose logs workspace-controller` to check provisioning errors. The
 
 Open `/dozzle/` to view this project's container logs. Only the **first numeric ID** in `config/allowed_ids` has access after Telegram login. Blank lines and comments do not count. Reorder the IDs to transfer access.
 
-The controller watches `config/allowed_ids` and applies changes without restarting Compose. New IDs receive a copy of the template; existing workspaces are never reseeded. Removing an ID drops its routes and removes its container and network but keeps `users/<id>/` for recovery. On graceful shutdown, including `docker compose down`, the controller stops and removes managed workspace containers but keeps their images, networks, and host-mounted files. On startup, it recreates the containers from the current workspace image. Manage the workspaces through the allowlist, not as Compose services.
+The controller watches `config/allowed_ids` and applies changes without restarting Compose. New IDs receive a copy of the template on first access; existing workspaces are never reseeded. Removing an ID drops its routes and removes its container and network but keeps `users/<id>/` for recovery. On graceful shutdown, including `docker compose down`, the controller stops and removes managed workspace containers but keeps their images, networks, and host-mounted files. After a restart, it recreates containers from the current workspace image on demand. Manage the workspaces through the allowlist, not as Compose services.
+
+Opening `/` after Telegram sign-in starts your workspace on demand. After one minute without user activity, DSH turns, background jobs, open terminals, or active schedules, the controller stops the container without removing it. Reload `/` to wake it; background reconnects do not wake it. A failed activity check leaves the workspace running.
 
 New web profiles start with `dshmarket@1.88.2`. Edit [template/plugins.txt](./template/plugins.txt) to change the defaults: one pinned npm package per line, or an empty file for none. Provisioning installs them once, before the workspace starts; no image rebuild is needed. Existing profiles are not updated; users on an older, incompatible DSH Market version can update it separately.
 

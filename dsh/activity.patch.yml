@@ -1,0 +1,3 @@
+- insert:
+    - id: cloud-dsh-activity
+      name: ./activity.mjs
