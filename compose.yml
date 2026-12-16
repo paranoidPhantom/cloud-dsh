@@ -114,28 +114,15 @@ services:
     labels:
       cloud-dsh.project: ${COMPOSE_PROJECT_NAME:?project name required}
     restart: unless-stopped
-    depends_on: [log-socket]
-    networks: [log-viewer, log-api]
+    networks: [log-viewer]
     environment:
       DOZZLE_BASE: /dozzle
-      DOZZLE_REMOTE_HOST: tcp://log-socket:2375
       DOZZLE_FILTER: label=cloud-dsh.project=${COMPOSE_PROJECT_NAME:?project name required}
-      DOZZLE_ENABLE_ACTIONS: "false"
+      DOZZLE_ENABLE_ACTIONS: "true"
       DOZZLE_ENABLE_SHELL: "false"
       DOZZLE_DISABLE_SETUP_WIZARD: "true"
-
-  log-socket:
-    image: tecnativa/docker-socket-proxy:latest
-    labels:
-      cloud-dsh.project: ${COMPOSE_PROJECT_NAME:?project name required}
-    restart: unless-stopped
-    networks: [log-api]
-    environment:
-      CONTAINERS: "1"
-      INFO: "1"
-      POST: "0"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/docker.sock:/var/run/docker.sock
 
 configs:
   routes:
@@ -157,8 +144,6 @@ configs:
 networks:
   edge: {}
   log-viewer:
-    internal: true
-  log-api:
     internal: true
 
 volumes:
