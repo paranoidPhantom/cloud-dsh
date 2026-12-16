@@ -1,4 +1,5 @@
 import { request } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const projectLabel = 'cloud-dsh.project';
 export const userLabel = 'cloud-dsh.user';
@@ -141,10 +142,20 @@ export async function claimIdle(id: string) {
     Env: ['NODE_OPTIONS='],
   });
   await api('POST', `/exec/${Id}/start`, { Detach: false, Tty: false }, 3500);
-  const result = await api<{ Running: boolean; ExitCode: number | null }>('GET', `/exec/${Id}/json`);
-  if (result.Running !== false || result.ExitCode === null) return 'probe-incomplete';
-  if (result.ExitCode === 0) return 'idle';
-  return awakeReasons[result.ExitCode - reasonExitCode] ?? 'probe-failed';
+  // Docker can close the exec stream before it records the exit status.
+  const deadline = performance.now() + 2500;
+  while (true) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) return 'probe-incomplete';
+    const result = await api<{ Running: boolean; ExitCode: number | null }>(
+      'GET', `/exec/${Id}/json`, undefined, remaining,
+    );
+    if (result.Running === false && typeof result.ExitCode === 'number') {
+      if (result.ExitCode === 0) return 'idle';
+      return awakeReasons[result.ExitCode - reasonExitCode] ?? 'probe-failed';
+    }
+    await delay(Math.min(100, Math.max(0, deadline - performance.now())));
+  }
 }
 
 export async function wait(id: string): Promise<number> {
