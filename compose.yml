@@ -69,7 +69,7 @@ services:
     labels:
       cloud-dsh.project: ${COMPOSE_PROJECT_NAME:?project name required}
     restart: unless-stopped
-    networks: [edge, log-viewer]
+    networks: [edge, log-viewer, admin]
     command:
       # Only the auth proxy and wake handler share this loopback interface.
       - --entrypoints.workspaces.address=127.0.0.1:8081
@@ -128,6 +128,19 @@ services:
     image: cloud-dsh-workspace:local
     build: ./dsh
 
+  dsh-admin:
+    image: cloud-dsh-workspace:local
+    pull_policy: never
+    labels:
+      cloud-dsh.project: ${COMPOSE_PROJECT_NAME:?project name required}
+    restart: unless-stopped
+    networks: [admin]
+    environment:
+      DSH_PUBLIC_URL: https://${PUBLIC_HOST:?set in .env}/admin/
+    volumes:
+      - admin-home:/dsh-home
+      - ./config/oauth2-proxy/sign_in.html:/etc/cloud-dsh/sign_in.html:ro
+
   dozzle:
     image: amir20/dozzle:latest
     labels:
@@ -164,9 +177,11 @@ networks:
   edge: {}
   log-viewer:
     internal: true
+  admin: {}
 
 volumes:
   letsencrypt: {}
   workspace-routes: {}
   workspace-wake: {}
   active-allowlist: {}
+  admin-home: {}

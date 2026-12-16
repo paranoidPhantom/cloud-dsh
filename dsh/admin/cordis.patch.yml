@@ -1,0 +1,3 @@
+- insert:
+    - id: cloud-dsh-admin
+      name: ./index.js
