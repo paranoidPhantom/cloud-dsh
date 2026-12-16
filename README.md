@@ -41,7 +41,7 @@ Use `docker compose logs workspace-controller` to check provisioning errors. The
 
 Open `/dozzle/` to view this project's container logs. Only the **first numeric ID** in `config/allowed_ids` has access after Telegram login. Blank lines and comments do not count. Reorder the IDs to transfer access.
 
-The controller watches `config/allowed_ids` and applies changes without restarting Compose. New IDs receive a copy of the template; existing workspaces are never reseeded. Removing an ID drops its routes and removes its container and network but keeps `users/<id>/` for recovery. `docker compose down` stops the managed workspaces; the controller resumes them on the next `up`. Manage the workspaces through the allowlist, not as Compose services.
+The controller watches `config/allowed_ids` and applies changes without restarting Compose. New IDs receive a copy of the template; existing workspaces are never reseeded. Removing an ID drops its routes and removes its container and network but keeps `users/<id>/` for recovery. On graceful shutdown, including `docker compose down`, the controller stops and removes managed workspace containers but keeps their images, networks, and host-mounted files. On startup, it recreates the containers from the current workspace image. Manage the workspaces through the allowlist, not as Compose services.
 
 New web profiles start with `dshmarket@1.88.2`. Edit [template/plugins.txt](./template/plugins.txt) to change the defaults: one pinned npm package per line, or an empty file for none. Provisioning installs them once, before the workspace starts; no image rebuild is needed. Existing profiles are not updated; users on an older, incompatible DSH Market version can update it separately.
 

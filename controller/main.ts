@@ -144,9 +144,12 @@ async function shutdown(): Promise<void> {
   } finally {
     const containers = await managedContainers(projectName);
     const results = await Promise.allSettled(containers.filter(item => item.Labels[kindLabel] === 'workspace')
-      .map(item => stop(item.Id)));
+      .map(async item => {
+        await stop(item.Id);
+        await remove(item.Id);
+      }));
     for (const result of results) {
-      if (result.status === 'rejected') console.error('Could not stop workspace:', result.reason);
+      if (result.status === 'rejected') console.error('Could not stop or remove workspace:', result.reason);
     }
   }
 }
