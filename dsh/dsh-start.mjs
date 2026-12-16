@@ -74,7 +74,7 @@ const server = createServer((req, res) => {
   res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
   upstream.on('response', (response) => {
     response.on('error', fail);
-    if (req.url === '/' && response.statusCode === 401) {
+    if (req.url === '/' && [401, 403].includes(response.statusCode)) {
       response.resume();
       return redirectToLaunch(res, req.headers);
     }
