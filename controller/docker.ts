@@ -104,15 +104,47 @@ export function remove(id: string, force = false): Promise<void> {
   return api('DELETE', `/containers/${id}?force=${force ? 1 : 0}`);
 }
 
-export async function claimIdle(id: string): Promise<boolean> {
+const awakeReasons = [
+  'not-ready', 'draining', 'active-request', 'recent-startup', 'recent-turn', 'recent-job',
+  'recent-navigation', 'recent-rpc', 'running-turn', 'queued-input', 'active-job', 'open-terminal',
+  'active-schedule', 'unknown-schedule',
+] as const;
+const reasonExitCode = 64;
+
+// Return only fixed exit codes; do not attach or log output from the workspace.
+const idleProbe = `
+  import { request } from 'node:http';
+
+  process.exitCode = 1;
+  try {
+    const response = await new Promise((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port: 3083, path: '/idle/claim',
+        method: 'POST', signal: AbortSignal.timeout(2000) }, resolve);
+      req.on('error', reject);
+      req.end();
+    });
+    if (response.statusCode === 204) process.exitCode = 0;
+    if (response.statusCode === 409) {
+      const index = ${JSON.stringify(awakeReasons)}.indexOf(response.headers['x-workspace-activity']);
+      if (index !== -1) process.exitCode = ${reasonExitCode} + index;
+    }
+    response.destroy();
+  } catch {
+    process.exitCode = 1;
+  }
+`;
+
+export async function claimIdle(id: string) {
   const { Id } = await api<{ Id: string }>('POST', `/containers/${id}/exec`, {
     User: '1000:1000',
-    Cmd: ['/usr/bin/curl', '--disable', '--noproxy', '*', '--fail', '--silent', '--max-time', '2', '--output', '/dev/null',
-      '--request', 'POST', 'http://127.0.0.1:3083/idle/claim'],
+    Cmd: ['/usr/local/bin/node', '--input-type=module', '--eval', idleProbe],
+    Env: ['NODE_OPTIONS='],
   });
   await api('POST', `/exec/${Id}/start`, { Detach: false, Tty: false }, 3500);
   const result = await api<{ Running: boolean; ExitCode: number | null }>('GET', `/exec/${Id}/json`);
-  return result.Running === false && result.ExitCode === 0;
+  if (result.Running !== false || result.ExitCode === null) return 'probe-incomplete';
+  if (result.ExitCode === 0) return 'idle';
+  return awakeReasons[result.ExitCode - reasonExitCode] ?? 'probe-failed';
 }
 
 export async function wait(id: string): Promise<number> {
