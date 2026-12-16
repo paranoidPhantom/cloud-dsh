@@ -10,7 +10,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o node -g node /dsh-home
 
-RUN npm install --global --no-audit --no-fund pnpm@11.28.5 \
+RUN npm install --global --no-audit --no-fund pnpm@10.34.10 \
     && npm install --prefix /opt/dsh --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION"
 COPY dsh-start.mjs /usr/local/lib/dsh-start.mjs
 
