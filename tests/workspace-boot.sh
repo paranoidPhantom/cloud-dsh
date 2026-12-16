@@ -34,8 +34,11 @@ function request(port, path, cookie) {
         const headers = { Host: host };
         if (cookie) headers.Cookie = cookie;
         const req = get({ hostname: '127.0.0.1', port, path, headers }, (res) => {
-            res.resume();
-            resolve(res);
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => { body += chunk; });
+            res.on('end', () => resolve({ statusCode: res.statusCode, headers: res.headers, body }));
+            res.on('error', () => reject(new Error('Workspace HTTP response failed')));
         });
         // The request path may contain a credential. Do not print it.
         req.on('error', () => reject(new Error('Workspace HTTP request failed')));
@@ -43,12 +46,18 @@ function request(port, path, cookie) {
     });
 }
 
-const root = await request(3082, '/');
-assert.equal(root.statusCode, 303);
-const path = root.headers.location;
-assert.ok(/^\/\?token=[A-Za-z0-9_-]+$/.test(path), 'expected a tokenized launch path');
-assert.equal(root.headers['cache-control'], 'no-store');
-assert.equal(root.headers['referrer-policy'], 'no-referrer');
+function launchPath(page) {
+    assert.equal(page.statusCode, 200);
+    assert.ok(page.headers['content-type']?.startsWith('text/html'), 'expected a workspace launch page');
+    assert.equal(page.headers.location, undefined, 'expected a document, not a redirect');
+    assert.equal(page.headers['cache-control'], 'no-store');
+    assert.equal(page.headers['referrer-policy'], 'no-referrer');
+    const path = page.body.match(/id="continue" href="(\/\?token=[A-Za-z0-9_-]+)"/)?.[1];
+    assert.ok(path, 'expected a tokenized launch link');
+    return path;
+}
+
+const path = launchPath(await request(3082, '/'));
 
 const port = process.env.DSH_PORT || '3080';
 const login = await request(port, path);
@@ -62,8 +71,7 @@ assert.ok(page.headers['content-type']?.startsWith('text/html'), 'expected the D
 
 const invalidCookie = `${cookie.split('=')[0]}=invalid`;
 const renewal = await request(3082, '/', invalidCookie);
-assert.equal(renewal.statusCode, 303);
-assert.ok(renewal.headers.location === path, 'expected renewal using the launch path');
+assert.ok(launchPath(renewal) === path, 'expected renewal using the launch path');
 assert.equal((await request(port, '/?token=invalid')).statusCode, 401);
 JS
         if docker logs "$id" 2>&1 | grep -Eiq '[?&]token='; then

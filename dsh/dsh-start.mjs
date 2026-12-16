@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
@@ -40,12 +41,26 @@ function relay(input, output) {
 relay(child.stdout, process.stdout);
 relay(child.stderr, process.stderr);
 
-function redirectToLaunch(res, headers) {
+// Start a new navigation from a committed same-origin document so DSH's
+// SameSite=Strict cookie can be sent after the launch-token exchange.
+const launchScript = "window.addEventListener('load', () => location.replace(document.getElementById('continue').href));";
+const launchScriptHash = createHash('sha256').update(launchScript).digest('base64');
+
+function showLaunchPage(res, headers) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!launchPath) return res.writeHead(503, { 'Retry-After': '3' }).end('DSH is starting. Reload to retry.');
-  res.writeHead(303, { Location: launchPath }).end();
-  console.log('Workspace redirect issued for authenticated Telegram user:', JSON.stringify({
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': `default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'sha256-${launchScriptHash}'`,
+  }).end(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Opening workspace</title>
+<p><a id="continue" href="${launchPath}">Continue to workspace</a></p>
+<script>${launchScript}</script>
+</html>`);
+  console.log('Workspace launch page issued for authenticated Telegram user:', JSON.stringify({
     telegramId: headers['x-forwarded-email'],
     user: headers['x-forwarded-user'],
     username: headers['x-forwarded-preferred-username'],
@@ -62,7 +77,7 @@ const server = createServer((req, res) => {
   if (req.url?.split('?')[0] !== '/') return res.writeHead(404).end();
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
   if (req.headers.host !== publicUrl.host) return res.writeHead(403).end();
-  if (req.url === '/' && !launchPath) return redirectToLaunch(res, req.headers);
+  if (req.url === '/' && !launchPath) return showLaunchPage(res, req.headers);
 
   const upstream = request({ hostname: '127.0.0.1', port: 3081, path: req.url, headers: req.headers });
   const fail = () => {
@@ -76,7 +91,7 @@ const server = createServer((req, res) => {
     response.on('error', fail);
     if (req.url === '/' && [401, 403].includes(response.statusCode)) {
       response.resume();
-      return redirectToLaunch(res, req.headers);
+      return showLaunchPage(res, req.headers);
     }
     res.writeHead(response.statusCode, response.headers);
     response.pipe(res);
