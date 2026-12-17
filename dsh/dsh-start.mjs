@@ -1,46 +1,19 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { createInterface } from 'node:readline';
-import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { startBrowser } from './browser-runtime.mjs';
 import { buttonStyle, workspacePage } from './workspace-page.mjs';
 
 const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
 const prefix = `dsh web: ${publicUrl.origin}/?token=`;
 let launchPath;
+let child;
 
-const chromeProfile = await mkdtemp('/tmp/cloud-dsh-chrome-');
-await rm('/tmp/cloud-dsh-browser-target', { force: true });
-const chrome = spawn('google-chrome-stable', [
-  '--headless', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--no-first-run',
-  '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
-  `--user-data-dir=${chromeProfile}`, '--window-size=1280,800', 'about:blank',
-], { stdio: 'ignore' });
-let chromeError;
-chrome.on('error', error => { chromeError = error; });
-
-async function waitForChrome() {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (chromeError || chrome.exitCode !== null || chrome.signalCode !== null) break;
-    const health = await fetch('http://127.0.0.1:9222/json/version', { signal: AbortSignal.timeout(500) })
-      .catch(() => undefined);
-    if (health) {
-      await health.body?.cancel();
-      if (health.ok) return;
-    }
-    await delay(250);
-  }
-  throw new Error('Chrome failed to start. Check workspace seccomp and host user namespace support.', { cause: chromeError });
-}
-
-try {
-  await waitForChrome();
-} catch (error) {
-  chrome.kill();
-  await rm(chromeProfile, { recursive: true, force: true });
-  throw error;
-}
+const stopBrowser = await startBrowser(error => {
+  console.error(`${error.message}; restarting workspace.`);
+  child?.kill();
+});
 
 // Forward to DSH's loopback listener under dumb-init. DSH's launcher must see
 // --patch before the first web option.
@@ -48,7 +21,7 @@ const port = process.env.DSH_PORT || '3080';
 const relayProcess = spawn('socat', [
   `TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr,fork`, 'TCP:127.0.0.1:3081',
 ], { stdio: ['ignore', 'ignore', 'inherit'] });
-const child = spawn('dsh', [
+child = spawn('dsh', [
   'web', ...process.argv.slice(2), '--patch', '/usr/local/lib/activity.patch.yml',
   '--patch', '/opt/dsh/browser.patch.yml', '--no-open', '--port', '3081',
   '--trusted-host', `localhost:${port}`, '--trusted-host', `127.0.0.1:${port}`,
@@ -131,13 +104,7 @@ const server = createServer((req, res) => {
 });
 
 server.listen(3082, '0.0.0.0');
-chrome.on('close', () => {
-  if (child.exitCode === null && child.signalCode === null) {
-    console.error('Chrome exited; restarting workspace.');
-    child.kill();
-  }
-  void rm(chromeProfile, { recursive: true, force: true }).catch(() => {});
-});
+// Stop DSH first so its web server can close before the browser runtime is removed.
 relayProcess.on('error', () => console.error('Could not start DSH port forwarder.'));
 relayProcess.on('close', () => {
   if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -145,7 +112,7 @@ relayProcess.on('close', () => {
 child.on('error', () => console.error('Could not start DSH.'));
 child.on('exit', () => { launchPath = undefined; });
 child.on('close', (code) => {
-  chrome.kill();
+  void stopBrowser().catch(error => console.error('Browser cleanup failed:', error));
   relayProcess.kill();
   server.close();
   server.closeAllConnections();

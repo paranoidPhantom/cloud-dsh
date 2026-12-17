@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; font: 13px system-ui, sans-serif; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: Canvas; }
+header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px; }
+#status { margin-right: auto; padding: 0 4px; }
+button { font: inherit; border: 1px solid GrayText; border-radius: 5px; background: transparent; padding: 4px 6px; }
+button:enabled { cursor: pointer; }
+button:enabled:hover { background: ButtonFace; }
+main { flex: 1; min-height: 0; overflow: hidden; }

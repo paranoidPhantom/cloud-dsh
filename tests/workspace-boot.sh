@@ -94,6 +94,7 @@ const renewal = await request(3082, '/', invalidCookie);
 assert.ok(launchPath(renewal) === path, 'expected renewal using the launch path');
 assert.equal((await request(port, '/?token=invalid')).statusCode, 401);
 JS
+        sh "$(dirname "$0")/browser-preview.sh" "$id"
         if docker logs "$id" 2>&1 | grep -Eiq '[?&]token='; then
             echo "$service: launch token found in logs" >&2
             exit 1

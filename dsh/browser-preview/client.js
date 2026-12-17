@@ -6,60 +6,18 @@ window.__ModuleLoader__.load({
 
     function BrowserPreview({ useTabInfo }) {
       const { tab } = useTabInfo();
-      const [frame, setFrame] = useState();
+      const [hidden, setHidden] = useState(document.hidden);
       useEffect(() => {
-        setFrame(undefined);
-        if (!tab.visible) return;
-        let url;
-        let timer;
-        let pending;
+        const update = () => setHidden(document.hidden);
+        document.addEventListener('visibilitychange', update);
+        return () => document.removeEventListener('visibilitychange', update);
+      }, []);
 
-        function show(blob) {
-          if (url) URL.revokeObjectURL(url);
-          url = blob ? URL.createObjectURL(blob) : undefined;
-          setFrame(url);
-        }
-
-        async function poll() {
-          const request = new AbortController();
-          pending = request;
-          const started = performance.now();
-          try {
-            const response = await fetch('/_cloud-dsh/browser-frame', { signal: request.signal, cache: 'no-store' });
-            const blob = response.ok && response.headers.get('content-type') === 'image/jpeg'
-              ? await response.blob() : undefined;
-            if (!request.signal.aborted) show(blob);
-          } catch {
-            if (!request.signal.aborted) show();
-          } finally {
-            if (!request.signal.aborted) timer = setTimeout(poll, Math.max(0, 1000 - (performance.now() - started)));
-          }
-        }
-
-        function stop() {
-          clearTimeout(timer);
-          pending?.abort();
-          if (url) URL.revokeObjectURL(url);
-          url = undefined;
-        }
-
-        function visibilityChanged() {
-          stop();
-          setFrame(undefined);
-          if (!document.hidden) void poll();
-        }
-
-        visibilityChanged();
-        document.addEventListener('visibilitychange', visibilityChanged);
-        return () => {
-          document.removeEventListener('visibilitychange', visibilityChanged);
-          stop();
-        };
-      }, [tab.visible]);
-
-      if (!tab.visible) return null;
-      if (!frame) return createElement('p', { style: { padding: '1rem' } }, 'Waiting for a browser tool to use an open tab.');
-      return createElement('img', { src: frame, alt: 'Agent browser preview', style: { display: 'block', width: '100%', height: 'auto' } });
+      if (!tab.visible || hidden) return null;
+      return createElement('iframe', {
+        title: 'Interactive workspace Chrome', src: '/_cloud-dsh/browser/', allow: 'clipboard-read; clipboard-write; fullscreen', allowFullScreen: true,
+        style: { display: 'block', width: '100%', height: '100%', border: 0 },
+      });
     }
 
     return {
@@ -68,7 +26,7 @@ window.__ModuleLoader__.load({
         const title = () => 'Browser Preview';
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id, kind: 'cloud-dsh-browser-preview', title,
-          guide: [{ id: 'preview', order: 31, title, description: () => 'Watch the tab used by the latest browser tool.' }],
+          guide: [{ id: 'preview', order: 31, title, description: () => 'Interact with the same Chrome browser as your agent.' }],
         }));
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab', key: id,

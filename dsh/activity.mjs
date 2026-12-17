@@ -48,6 +48,17 @@ export function apply(ctx) {
     else await next();
   }, { prepend: true });
 
+  const origin = new URL(process.env.DSH_PUBLIC_URL).origin;
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: '/_cloud-dsh/browser/activity', auth: 'required',
+    handler(req, res, peer) {
+      if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
+      if (peer?.principal.kind !== 'owner' || req.headers.origin !== origin) return res.writeHead(403).end();
+      touch('recent-browser-input');
+      res.writeHead(204).end();
+    },
+  }));
+
   function busyReason() {
     const agents = ctx.agents.list();
     const ids = new Set([...agents.map(agent => agent.id), ...ctx.sessions.list().map(session => session.id)]);

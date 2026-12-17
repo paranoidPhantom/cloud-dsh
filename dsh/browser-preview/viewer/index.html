@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspace Chrome</title>
+  <link rel="stylesheet" href="./viewer.css">
+  <script type="module" src="./viewer.js"></script>
+</head>
+<body>
+  <header>
+    <span id="status" role="status">Connecting…</span>
+    <button id="send" disabled title="Copy local text to the workspace clipboard, then paste with Ctrl+V">Send clipboard</button>
+    <button id="copy" disabled title="Copy workspace clipboard text to this device">Get clipboard</button>
+    <button id="retry" hidden>Reconnect</button>
+    <button id="fullscreen">Fullscreen</button>
+  </header>
+  <main></main>
+</body>
+</html>
