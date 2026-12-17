@@ -1,8 +1,12 @@
 :root { color-scheme: light dark; font: 13px system-ui, sans-serif; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: Canvas; }
-header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px; }
+nav, form, header { display: flex; align-items: center; gap: 4px; padding: 4px 6px; }
+header { flex-wrap: wrap; }
+select, input { flex: 1; min-width: 0; font: inherit; padding: 4px; }
+dialog { max-width: 80%; overflow-wrap: anywhere; }
 #status { margin-right: auto; padding: 0 4px; }
 button { font: inherit; border: 1px solid GrayText; border-radius: 5px; background: transparent; padding: 4px 6px; }
 button:enabled { cursor: pointer; }
 button:enabled:hover { background: ButtonFace; }
-main { flex: 1; min-height: 0; overflow: hidden; }
+main { flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; background: #222; }
+canvas { display: block; touch-action: none; outline: none; }

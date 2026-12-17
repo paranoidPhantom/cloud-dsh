@@ -1,9 +1,10 @@
-import { createConnection } from 'node:net';
-import { createWebSocketStream, WebSocketServer } from 'ws';
+import { WebSocketServer, WebSocket } from 'ws';
+import { capacity } from '../browser-runtime.mjs';
+import { streamPage } from './stream.mjs';
 
-export function registerBridge(webServer, path, origin) {
+export function registerBridge(ctx, path, origin, sessions) {
   const server = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-  const unregister = webServer.registerUpgrade({
+  const unregister = ctx.webServer.registerUpgrade({
     path, auth: 'required',
     handler(req, socket, head, peer) {
       if (peer?.principal.kind !== 'owner' || req.headers.origin !== origin) {
@@ -14,18 +15,23 @@ export function registerBridge(webServer, path, origin) {
         socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
         return;
       }
-      server.handleUpgrade(req, socket, head, ws => {
-        const stream = createWebSocketStream(ws);
-        const vnc = createConnection({ host: '127.0.0.1', port: 5900 });
-        const close = () => {
-          vnc.destroy();
-          stream.destroy();
-        };
-        ws.on('close', close);
-        stream.on('error', close);
-        vnc.on('error', close);
-        vnc.on('close', close);
-        stream.pipe(vnc).pipe(stream);
+      const chats = new URL(req.url, origin).searchParams.getAll('chat');
+      const chat = chats.length === 1 ? chats[0] : undefined;
+      server.handleUpgrade(req, socket, head, async ws => {
+        ws.on('error', () => ws.terminate());
+        try {
+          if (!chat || chat.length > 256) return ws.close(4404, 'Select a chat first.');
+          const result = await ctx.sessionController.resolveAgent(chat);
+          if (!('agent' in result) || result.agent.id !== chat) return ws.close(4404, 'Chat unavailable.');
+          const { agent } = result;
+          if (ws.readyState !== WebSocket.OPEN) return;
+          const session = await sessions.get(agent);
+          const browser = await session.browser();
+          if (ws.readyState === WebSocket.OPEN) await streamPage(ws, browser);
+        } catch (error) {
+          if (error.message === capacity) ws.close(4429, capacity);
+          else ws.close(1011, 'Could not open chat browser.');
+        }
       });
     },
   });

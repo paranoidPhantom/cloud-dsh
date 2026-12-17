@@ -1,9 +1,9 @@
 #!/bin/sh
 # Run against a healthy workspace container. Never print launch URLs or cookies.
 set -eu
-docker exec -i -w /opt/dsh "${1:?Expected a workspace container ID}" node --input-type=module <<'JS'
+docker exec -i -w /opt/dsh "${1:?Expected a workspace container ID}" node --input-type=module - "${2:-}" <<'JS'
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { request } from 'node:http';
 import { WebSocket } from 'ws';
 
@@ -25,15 +25,6 @@ function http(path, headers = {}, method = 'GET', target = port) {
     });
 }
 
-assert.equal((await http('/json/version', {}, 'GET', 9222)).status, 200);
-const sockets = await readFile('/proc/net/tcp', 'utf8');
-for (const port of [5900, 9222]) {
-    const hex = port.toString(16).toUpperCase();
-    const listeners = sockets.trim().split('\n').map(line => line.trim().split(/\s+/))
-        .filter(fields => fields[3] === '0A' && fields[1].endsWith(`:${hex}`));
-    assert.deepEqual(listeners.map(fields => fields[1]), [`0100007F:${hex}`]);
-}
-
 const launch = await http('/', {}, 'GET', 3082);
 const path = launch.body.match(/id="continue" href="(\/\?token=[A-Za-z0-9_-]+)"/)?.[1];
 assert.ok(path, 'Missing launch path');
@@ -46,52 +37,65 @@ const viewer = await http(base, owner);
 assert.equal(viewer.status, 200);
 assert.match(viewer.headers['content-security-policy'], /frame-ancestors 'self'/);
 assert.match(viewer.body, /viewer\.js/);
-for (const file of ['viewer.js', 'viewer.css', 'assets/core/rfb.js', 'assets/vendor/pako/lib/zlib/inflate.js']) {
+for (const file of ['viewer.js', 'viewer.css']) {
     assert.equal((await http(base + file, owner)).status, 200, file);
 }
 assert.equal((await http(base + 'assets/package.json', owner)).status, 404);
 assert.equal((await http(base + 'activity', owner, 'POST')).status, 204);
 assert.ok([401, 403].includes((await http(base + 'activity', {}, 'POST')).status));
 
-function handshake(headers, refused = false) {
+function handshake(headers, chat, expected) {
     return new Promise((resolve, reject) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${port}${base}ws`, { headers: { Host: host, ...headers } });
-        const timeout = setTimeout(() => ws.terminate(), 5000);
+        const ws = new WebSocket(`ws://127.0.0.1:${port}${base}ws?chat=${chat}`, { headers: { Host: host, ...headers } });
+        const timeout = setTimeout(() => ws.terminate(), 15000);
         ws.on('unexpected-response', (_, res) => {
             clearTimeout(timeout);
             res.resume();
-            if (refused && [401, 403].includes(res.statusCode)) resolve();
+            if (expected === 'refused' && [401, 403].includes(res.statusCode)) resolve();
             else reject(new Error(`Unexpected upgrade status ${res.statusCode}`));
         });
         ws.on('error', reject);
-        ws.on('close', () => {
+        ws.on('close', code => {
             clearTimeout(timeout);
-            reject(new Error('Disconnected before RFB negotiation'));
+            if (code === expected) resolve();
+            else reject(new Error(`Unexpected close: ${code}`));
         });
-        let bytes = Buffer.alloc(0);
-        let sentVersion = false;
+        let page;
         ws.on('message', (chunk, binary) => {
-            assert.ok(!refused && binary);
-            bytes = Buffer.concat([bytes, chunk]);
-            if (!sentVersion && bytes.length >= 12) {
-                assert.equal(bytes.subarray(0, 12).toString(), 'RFB 003.008\n');
-                ws.send(bytes.subarray(0, 12));
-                sentVersion = true;
+            if (!binary) {
+                const event = JSON.parse(chunk);
+                if (event.type === 'tabs') page = event.tabs.find(tab => tab.id === event.selected)?.url;
+                return;
             }
-            if (bytes.length >= 14) {
-                assert.ok(bytes[12] > 0, 'Expected RFB security negotiation');
-                clearTimeout(timeout);
-                resolve(ws);
-            }
+            assert.equal(page, expected);
+            assert.equal(chunk.readUInt16BE(), 0xffd8);
+            clearTimeout(timeout);
+            resolve(ws);
         });
     });
 }
-await handshake({ Origin: origin }, true);
-await handshake({ Cookie, Origin: 'https://invalid.example' }, true);
-const first = await handshake(owner);
-const second = await handshake(owner);
-assert.equal(first.readyState, WebSocket.OPEN);
-first.close();
-second.close();
-console.log('Browser viewer assets, authorization, activity, loopback listeners and shared RFB transport passed');
+await handshake({ Origin: origin }, '', 'refused');
+await handshake({ Cookie, Origin: 'https://invalid.example' }, '', 'refused');
+await handshake(owner, '', 4404);
+await handshake(owner, 'test-alice&chat=test-bob', 4404);
+await handshake(owner, crypto.randomUUID(), 4404);
+if (process.argv[2] === '--fixture') {
+    const sockets = await readFile('/proc/net/tcp', 'utf8');
+    const root = '/dsh-home/browser-profiles';
+    const profiles = await readdir(root);
+    assert.equal(profiles.length, 2);
+    for (const name of profiles) {
+        const info = await readFile(`${root}/${name}/DevToolsActivePort`, 'utf8');
+        const hex = parseInt(info).toString(16).toUpperCase();
+        assert.match(sockets, new RegExp(`0100007F:${hex} .* 0A `));
+    }
+    const first = await handshake(owner, 'test-alice', 'http://127.0.0.1:8765/alice');
+    const second = await handshake(owner, 'test-bob', 'http://127.0.0.1:8765/bob');
+    await handshake(owner, 'test-third', 4429);
+    assert.equal(first.readyState, WebSocket.OPEN);
+    first.close();
+    second.close();
+    console.log('Chat-specific JPEG frames, capacity and loopback listeners passed');
+}
+console.log('Browser viewer assets, authorization, activity and chat admission passed');
 JS

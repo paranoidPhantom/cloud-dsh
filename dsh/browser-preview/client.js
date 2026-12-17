@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
     const { createElement, useEffect, useState } = require('react');
     const id = 'cloud-dsh-browser-preview';
 
-    function BrowserPreview({ useTabInfo }) {
+    function BrowserPreview({ useTabInfo, sessionId }) {
       const { tab } = useTabInfo();
       const [hidden, setHidden] = useState(document.hidden);
       useEffect(() => {
@@ -13,9 +13,10 @@ window.__ModuleLoader__.load({
         return () => document.removeEventListener('visibilitychange', update);
       }, []);
 
-      if (!tab.visible || hidden) return null;
+      if (!tab.visible || hidden || !sessionId) return null;
       return createElement('iframe', {
-        title: 'Interactive workspace Chrome', src: '/_cloud-dsh/browser/', allow: 'clipboard-read; clipboard-write; fullscreen', allowFullScreen: true,
+        key: sessionId, title: 'Interactive chat browser', src: `/_cloud-dsh/browser/?chat=${encodeURIComponent(sessionId)}`,
+        allow: 'clipboard-read; clipboard-write; fullscreen', allowFullScreen: true,
         style: { display: 'block', width: '100%', height: '100%', border: 0 },
       });
     }

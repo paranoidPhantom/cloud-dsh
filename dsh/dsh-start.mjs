@@ -2,18 +2,11 @@ import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
-import { startBrowser } from './browser-runtime.mjs';
 import { buttonStyle, workspacePage } from './workspace-page.mjs';
 
 const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
 const prefix = `dsh web: ${publicUrl.origin}/?token=`;
 let launchPath;
-let child;
-
-const stopBrowser = await startBrowser(error => {
-  console.error(`${error.message}; restarting workspace.`);
-  child?.kill();
-});
 
 // Forward to DSH's loopback listener under dumb-init. DSH's launcher must see
 // --patch before the first web option.
@@ -21,7 +14,7 @@ const port = process.env.DSH_PORT || '3080';
 const relayProcess = spawn('socat', [
   `TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr,fork`, 'TCP:127.0.0.1:3081',
 ], { stdio: ['ignore', 'ignore', 'inherit'] });
-child = spawn('dsh', [
+const child = spawn('dsh', [
   'web', ...process.argv.slice(2), '--patch', '/usr/local/lib/activity.patch.yml',
   '--patch', '/opt/dsh/browser.patch.yml', '--no-open', '--port', '3081',
   '--trusted-host', `localhost:${port}`, '--trusted-host', `127.0.0.1:${port}`,
@@ -104,7 +97,9 @@ const server = createServer((req, res) => {
 });
 
 server.listen(3082, '0.0.0.0');
-// Stop DSH first so its web server can close before the browser runtime is removed.
+// DSH owns browser shutdown along with the web server. Forward container signals so
+// its plugin cleanup runs before persistent profiles are reused.
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal));
 relayProcess.on('error', () => console.error('Could not start DSH port forwarder.'));
 relayProcess.on('close', () => {
   if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -112,7 +107,6 @@ relayProcess.on('close', () => {
 child.on('error', () => console.error('Could not start DSH.'));
 child.on('exit', () => { launchPath = undefined; });
 child.on('close', (code) => {
-  void stopBrowser().catch(error => console.error('Browser cleanup failed:', error));
   relayProcess.kill();
   server.close();
   server.closeAllConnections();

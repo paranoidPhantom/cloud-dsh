@@ -111,7 +111,7 @@ export function remove(id: string, force = false): Promise<void> {
 
 const awakeReasons = [
   'not-ready', 'draining', 'active-request', 'recent-startup', 'recent-turn', 'recent-job',
-  'recent-navigation', 'recent-rpc', 'running-turn', 'queued-input', 'active-job', 'open-terminal',
+  'recent-navigation', 'recent-rpc', 'recent-browser-input', 'running-turn', 'queued-input', 'active-job', 'open-terminal',
   'active-schedule', 'unknown-schedule',
 ] as const;
 const reasonExitCode = 64;

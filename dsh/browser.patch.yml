@@ -1,10 +1,5 @@
 - insert:
     - id: cloud-dsh-browser-use
       name: ./node_modules/@deepseek-ai/dsh-browser-use/lib/index.js
-    - id: cloud-dsh-chrome-mcp
-      name: ./node_modules/@deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp/lib/index.js
-      config:
-        mode: attach
-        endpoint: http://127.0.0.1:9222
     - id: cloud-dsh-browser-preview
       name: ./browser-preview/index.mjs

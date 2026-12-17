@@ -1,0 +1,3 @@
+- insert:
+    - id: test-browser-chats
+      name: ./browser-chats.mjs
