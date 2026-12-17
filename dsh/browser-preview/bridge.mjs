@@ -1,5 +1,4 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { capacity } from '../browser-runtime.mjs';
 import { streamPage } from './stream.mjs';
 
 export function registerBridge(ctx, path, origin, sessions) {
@@ -26,11 +25,10 @@ export function registerBridge(ctx, path, origin, sessions) {
           const { agent } = result;
           if (ws.readyState !== WebSocket.OPEN) return;
           const session = await sessions.get(agent);
-          const browser = await session.browser();
-          if (ws.readyState === WebSocket.OPEN) await streamPage(ws, browser);
-        } catch (error) {
-          if (error.message === capacity) ws.close(4429, capacity);
-          else ws.close(1011, 'Could not open chat browser.');
+          const slot = await session.acquire();
+          if (ws.readyState === WebSocket.OPEN) await streamPage(ws, slot);
+        } catch {
+          ws.close(1011, 'Could not open chat browser.');
         }
       });
     },

@@ -24,7 +24,8 @@ async function input(cdp, message) {
   }
 }
 
-export async function streamPage(ws, browser) {
+export async function streamPage(ws, slot) {
+  const { browser } = slot;
   const send = data => ws.send(JSON.stringify(data));
   const pages = new Map();
   let nextId = 1;
@@ -95,6 +96,7 @@ export async function streamPage(ws, browser) {
 
   async function handle(message) {
     if (message.type === 'ack') { inFlight = false; flush(); return; }
+    if (message.type !== 'size') slot.touch();
     if (message.type === 'new') {
       if (creating) return;
       creating = true;
@@ -138,7 +140,8 @@ export async function streamPage(ws, browser) {
   }
 
   function failed() { if (!closed) send({ type: 'error' }); }
-  const disconnect = () => ws.close(1011, 'Browser disconnected');
+  const disconnect = () => slot.evicted ? ws.close(4410, 'Browser paused') : ws.close(1011, 'Browser disconnected');
+  if (!browser.connected) return disconnect();
   const events = ['targetcreated', 'targetchanged', 'targetdestroyed'];
   for (const event of events) browser.on(event, refresh);
   browser.on('disconnected', disconnect);

@@ -2,6 +2,7 @@ window.__ModuleLoader__.load({
   id: 'cloud-dsh-browser-preview',
   factory(require) {
     const { createElement, useEffect, useState } = require('react');
+    const { IconGlobeOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives/client');
     const id = 'cloud-dsh-browser-preview';
 
     function BrowserPreview({ useTabInfo, sessionId }) {
@@ -27,7 +28,7 @@ window.__ModuleLoader__.load({
         const title = () => 'Browser Preview';
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id, kind: 'cloud-dsh-browser-preview', title,
-          guide: [{ id: 'preview', order: 31, title, description: () => 'Interact with the same Chrome browser as your agent.' }],
+          guide: [{ id: 'preview', order: 31, title, icon: IconGlobeOutlineRegular, description: () => 'Interact with the same Chrome browser as your agent.' }],
         }));
         ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab', key: id,

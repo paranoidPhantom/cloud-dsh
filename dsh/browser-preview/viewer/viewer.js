@@ -4,8 +4,12 @@ const display = document.querySelector('main');
 const dialog = document.querySelector('dialog');
 const response = dialog.querySelector('input');
 const status = byId('status');
+const notice = byId('notice');
+const header = document.querySelector('header');
+const retry = byId('retry');
 const address = byId('address');
 const tabs = byId('tabs');
+const template = byId('tab').content;
 const url = new URL('./ws', location.href);
 url.search = location.search;
 url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -15,6 +19,95 @@ let wait = 1000;
 let nextActivity = 0;
 let selected;
 let frame;
+let toastTimer;
+
+// The same-origin iframe has its own CSS scope and SVG symbol table.
+function syncTheme() {
+  const host = parent.getComputedStyle(parent.document.body);
+  const style = document.documentElement.style;
+  style.colorScheme = host.colorScheme;
+  style.fontFamily = host.fontFamily;
+  style.fontSize = host.fontSize;
+  for (const name of ['bg-base', 'bg-layer-1', 'label-primary', 'label-secondary', 'label-on-color',
+    'border-l3', 'interactive-bg-hover', 'brand-primary']) {
+    const token = `--dsw-alias-${name}`;
+    style.setProperty(token, host.getPropertyValue(token));
+  }
+  const defs = byId('icons');
+  for (const icon of defs.children) {
+    const source = parent.document.getElementById(icon.id);
+    if (source) icon.replaceWith(source.cloneNode(true));
+  }
+}
+
+for (const root of [document, template]) {
+  for (const item of root.querySelectorAll('[data-icon]')) {
+    if (item.title) item.setAttribute('aria-label', item.title);
+    const id = `dsw-icon-${item.dataset.icon}-outline-regular`;
+    const symbol = parent.document.getElementById(id);
+    if (!symbol) continue;
+    byId('icons').append(symbol.cloneNode(true));
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const use = document.createElementNS(svg.namespaceURI, 'use');
+    use.setAttribute('href', `#${id}`);
+    svg.setAttribute('aria-hidden', 'true');
+    svg.append(use);
+    item.replaceChildren(svg);
+  }
+}
+if (parent !== window) {
+  syncTheme();
+  const observer = new MutationObserver(syncTheme);
+  observer.observe(parent.document.body, { attributes: true });
+  window.addEventListener('pagehide', () => observer.disconnect());
+}
+
+function showStatus(text, toast = false) {
+  clearTimeout(toastTimer);
+  status.textContent = text;
+  notice.hidden = !text;
+  notice.classList.toggle('toast', toast);
+  if (toast) toastTimer = setTimeout(() => { notice.hidden = true; }, 2200);
+}
+
+function revealTab() {
+  tabs.querySelector('[aria-selected=true]')?.parentElement.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
+new ResizeObserver(revealTab).observe(tabs);
+
+function renderTabs(list) {
+  const focused = tabs.contains(document.activeElement);
+  for (const [index, tab] of list.entries()) {
+    if (!tabs.children[index]) tabs.append(template.cloneNode(true));
+    const [button, close] = tabs.children[index].children;
+    const active = tab.id === selected;
+    const url = URL.parse(tab.url);
+    const label = tab.url === 'about:blank' ? 'New tab' : url?.hostname || url?.protocol || 'Page';
+    button.querySelector('.label').textContent = label;
+    button.title = tab.url;
+    button.tabIndex = active ? 0 : -1;
+    button.setAttribute('aria-selected', active);
+    button.onclick = () => send('select', { id: tab.id });
+    close.hidden = !active;
+    close.onclick = () => { send('close'); canvas.focus(); };
+    if (active && document.activeElement !== address) address.value = tab.url === 'about:blank' ? '' : tab.url;
+  }
+  while (tabs.children.length > list.length) tabs.lastElementChild.remove();
+  const active = tabs.querySelector('[aria-selected=true]');
+  if (focused && !tabs.contains(document.activeElement)) active?.focus();
+}
+
+tabs.onkeydown = event => {
+  const buttons = [...tabs.querySelectorAll('[role=tab]')];
+  const index = buttons.indexOf(event.target);
+  if (index < 0) return;
+  const next = { ArrowLeft: (index + buttons.length - 1) % buttons.length, ArrowRight: (index + 1) % buttons.length,
+    Home: 0, End: buttons.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  buttons[next].focus();
+  buttons[next].click();
+};
 
 function send(type, fields = {}) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, id: selected, ...fields }));
@@ -64,21 +157,23 @@ async function receive({ data, target }) {
   switch (message.type) {
     case 'frame':
       frame = message;
-      if (status.textContent === 'Connecting…') {
-        status.textContent = 'Live';
+      if (header.inert) {
+        header.inert = false;
+        showStatus('');
         wait = 1000;
         resize();
       }
       break;
     case 'tabs': {
-      if (selected !== message.selected) {
+      const changed = selected !== message.selected;
+      if (changed) {
         dialog.close();
         frame = undefined;
         canvas.width = 0;
         selected = message.selected;
       }
-      tabs.replaceChildren(...message.tabs.map(tab => new Option(tab.url, tab.id, false, tab.id === selected)));
-      if (document.activeElement !== address) address.value = tabs.selectedOptions[0]?.text || '';
+      renderTabs(message.tabs);
+      if (changed) revealTab();
       break;
     }
     case 'dialog':
@@ -91,30 +186,33 @@ async function receive({ data, target }) {
     case 'copy':
       try {
         if (message.text) await navigator.clipboard.writeText(message.text);
-        status.textContent = message.text ? 'Copied' : 'Select text first';
-      } catch { status.textContent = 'Clipboard unavailable'; }
+        if (socket === target) showStatus(message.text ? 'Copied' : 'Select text first', true);
+      } catch { if (socket === target) showStatus('Clipboard unavailable', true); }
       break;
-    case 'error': status.textContent = 'Action failed'; break;
+    case 'error': showStatus('Action failed', !header.inert); break;
   }
 }
 
 function connect() {
   clearTimeout(retryTimer);
-  byId('retry').hidden = true;
-  status.textContent = 'Connecting…';
+  retry.hidden = true;
+  showStatus('Connecting…');
   socket = new WebSocket(url);
   socket.onmessage = receive;
   socket.onclose = event => {
     socket = undefined;
+    header.inert = true;
+    selected = undefined;
     frame = undefined;
     canvas.width = 0;
     dialog.close();
-    byId('retry').hidden = false;
-    if ([4404, 4429].includes(event.code)) {
-      status.textContent = event.reason;
+    retry.hidden = false;
+    retry.textContent = event.code === 4410 ? 'Resume' : 'Reconnect';
+    if ([4404, 4410].includes(event.code)) {
+      showStatus(event.reason);
       return;
     }
-    status.textContent = 'Disconnected. Retrying…';
+    showStatus('Disconnected. Retrying…');
     retryTimer = setTimeout(connect, wait);
     wait = Math.min(wait * 2, 30000);
   };
@@ -158,14 +256,13 @@ byId('send').onclick = async () => {
     const text = await navigator.clipboard.readText();
     if (current !== socket || id !== selected) return;
     send('paste', { text });
-    status.textContent = 'Sent';
+    showStatus('Sent', true);
     canvas.focus();
-  } catch { status.textContent = 'Clipboard unavailable'; }
+  } catch { if (current === socket) showStatus('Clipboard unavailable', true); }
 };
-for (const action of ['new', 'close', 'back', 'forward', 'reload', 'copy']) {
+for (const action of ['new', 'back', 'forward', 'reload', 'copy']) {
   byId(action).onclick = () => { send(action); canvas.focus(); };
 }
-tabs.onchange = () => send('select', { id: Number(tabs.value) });
 document.querySelector('form').onsubmit = e => {
   e.preventDefault();
   const url = address.value.trim();
@@ -174,11 +271,13 @@ document.querySelector('form').onsubmit = e => {
 };
 byId('accept').onclick = () => send('dialog', { accept: true, text: response.value });
 byId('cancel').onclick = dialog.oncancel = () => send('dialog', { accept: false });
-byId('retry').onclick = connect;
+retry.onclick = connect;
 byId('fullscreen').hidden = !document.fullscreenEnabled;
 byId('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 document.onfullscreenchange = () => {
-  byId('fullscreen').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+  const button = byId('fullscreen');
+  button.title = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+  button.setAttribute('aria-label', button.title);
   canvas.focus();
 };
 window.addEventListener('pagehide', () => {

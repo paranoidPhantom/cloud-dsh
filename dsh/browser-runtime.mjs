@@ -8,7 +8,6 @@ import tools from './browser-preview/tools.json' with { type: 'json' };
 
 const root = `${process.env.DSH_HOME}/browser-profiles`;
 const provider = 'chrome-devtools-mcp';
-export const capacity = 'Two browsers already active. Unload another chat and retry.';
 const profileName = id => Buffer.from(id).toString('base64url');
 
 // A session/disposed event only means unloaded. Check durable storage before removing anything.
@@ -32,63 +31,77 @@ export async function registerBrowsers(ctx) {
   for (const name of await readdir(root)) await prune(ctx, name);
   ctx.on('session/disposed', session => prune(ctx, profileName(session.id)));
   const releaseProvider = ctx.browserUse.register(provider);
-  const active = new Set();
+  const active = new Map();
+  // Serialize slot changes so a replacement never starts before the old Chrome exits.
+  let pending = Promise.resolve();
+  function changeSlots(operation) {
+    const result = pending.then(operation);
+    pending = result.catch(() => {});
+    return result;
+  }
   const sessions = new SessionResources(ctx, {
     label: provider, exclusive: false,
     async open(agent, signal) {
       const name = profileName(agent.id);
       const userDataDir = `${root}/${name}`;
-      let startup;
-      let client;
-      async function start() {
-        if (active.has(name) || active.size >= 2) throw new Error(capacity);
-        active.add(name);
-        try {
-          const fresh = await mkdir(userDataDir, { recursive: true, mode: 0o700 });
-          // A killed predecessor can leave the previous container's hostname lock behind.
-          await clearStaleLock(userDataDir);
-          signal.throwIfAborted();
-          const browser = await launch({
-            executablePath: '/usr/bin/google-chrome-stable', userDataDir, headless: true,
-            defaultViewport: null, ignoreDefaultArgs: fresh ? [] : ['about:blank'],
-            handleSIGTERM: false, handleSIGINT: false,
-            args: ['--restore-last-session', '--window-size=1280,800', '--disable-dev-shm-usage',
-              '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check'],
-          });
-          browser.once('disconnected', () => {
-            startup = undefined;
-            active.delete(name);
-            void client?.then(mcp => mcp.close()).catch(() => {});
-            client = undefined;
-          });
-          return browser;
-        } catch (error) {
-          active.delete(name);
-          throw error;
+      let current;
+      async function acquire() {
+        signal.throwIfAborted();
+        if (current?.browser.connected && !current.closing) {
+          current.touch();
+          return current;
         }
+        if (active.has(name)) await active.get(name).close();
+        if (active.size >= 2) await active.values().next().value.close(true);
+        const fresh = await mkdir(userDataDir, { recursive: true, mode: 0o700 });
+        // A killed predecessor can leave the previous container's hostname lock behind.
+        await clearStaleLock(userDataDir);
+        signal.throwIfAborted();
+        const browser = await launch({
+          executablePath: '/usr/bin/google-chrome-stable', userDataDir, headless: true,
+          defaultViewport: null, ignoreDefaultArgs: fresh ? [] : ['about:blank'],
+          handleSIGTERM: false, handleSIGINT: false,
+          args: ['--restore-last-session', '--window-size=1280,800', '--disable-dev-shm-usage',
+            '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check'],
+        });
+        const slot = {
+          browser,
+          touch() {
+            if (slot.closing || active.get(name) !== slot) return;
+            active.delete(name);
+            active.set(name, slot);
+          },
+          async close(evicted = false) {
+            if (active.get(name) !== slot) return;
+            slot.closing = true;
+            slot.evicted = evicted;
+            const stopClient = slot.client?.then(mcp => mcp.close()).catch(() => {});
+            await Promise.all([browser.close(), stopClient]);
+            active.delete(name);
+            current = undefined;
+          },
+        };
+        current = slot;
+        active.set(name, slot);
+        browser.once('disconnected', () => {
+          if (!slot.closing) void changeSlots(() => slot.close());
+        });
+        signal.throwIfAborted();
+        return slot;
       }
       const value = {
-        async browser() {
-          signal.throwIfAborted();
-          startup ??= start().catch(error => { startup = undefined; throw error; });
-          const browser = await startup;
-          signal.throwIfAborted();
-          return browser;
-        },
+        acquire: () => changeSlots(acquire),
         async call(tool, args, cancel) {
-          const browser = await this.browser();
+          const slot = await this.acquire();
           const cwd = await ctx.workingDirectory.ensure(agent, cancel);
-          if (!browser.connected) throw new Error('Browser disconnected. Retry.');
-          client ??= connectMcp(browser.wsEndpoint(), cwd).catch(error => { client = undefined; throw error; });
-          const mcp = await client;
+          if (slot.closing || !slot.browser.connected) throw new Error('Browser disconnected. Retry.');
+          slot.client ??= connectMcp(slot.browser.wsEndpoint(), cwd).catch(error => { slot.client = undefined; throw error; });
+          const mcp = await slot.client;
+          if (slot.closing) throw new Error('Browser disconnected. Retry.');
           return mcp.callTool({ name: tool.name, arguments: args }, { signal: cancel, toolDefinition: tool });
         },
       };
-      return { value, async close() {
-        const browser = await startup?.catch(() => undefined);
-        const mcp = await client?.catch(() => undefined);
-        await Promise.all([mcp?.close(), browser?.close()]);
-      } };
+      return { value, close: () => changeSlots(() => current?.close()) };
     },
   });
   ctx.effect(() => async () => {
