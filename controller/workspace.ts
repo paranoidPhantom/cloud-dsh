@@ -77,8 +77,9 @@ export async function seed(uid: string, hostUsers: string, labels: Record<string
   }
 }
 
-export function createWorkspace(name: string, uid: string, network: Network, labels: Record<string, string>,
+export async function createWorkspace(name: string, uid: string, network: Network, labels: Record<string, string>,
   hostUsers: string, hostConfig: string, publicHost: string): Promise<{ Id: string }> {
+  const seccomp = JSON.stringify(JSON.parse(await readFile('/config/chrome-seccomp.json', 'utf8')));
   return createContainer(name, {
     Image: image, Labels: labels,
     Cmd: ['--patch', '/etc/cloud-dsh/cordis/cordis.patch.yml'],
@@ -89,6 +90,7 @@ export function createWorkspace(name: string, uid: string, network: Network, lab
     },
     HostConfig: {
       NetworkMode: network.Name,
+      SecurityOpt: [`seccomp=${seccomp}`],
       RestartPolicy: { Name: 'unless-stopped' },
       Mounts: [
         { Type: 'bind', Source: join(hostConfig, 'cordis'), Target: '/etc/cloud-dsh/cordis', ReadOnly: true },

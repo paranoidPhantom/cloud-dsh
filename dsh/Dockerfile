@@ -7,11 +7,22 @@ LABEL org.opencontainers.image.source="https://github.com/deepseek-ai/deepseek-h
 RUN apt-get update \
     && apt-get install --no-install-recommends --yes \
         bash ca-certificates curl dumb-init git jq openssh-client python3 ripgrep socat \
+    && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc \
+    && echo 'deb [signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main' > /etc/apt/sources.list.d/google-chrome.list \
+    && apt-get update \
+    && apt-get install --no-install-recommends --yes google-chrome-stable \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o node -g node /dsh-home
 
 RUN npm install --global --no-audit --no-fund pnpm@10.34.10 \
-    && npm install --prefix /opt/dsh --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION"
+    && npm install --prefix /opt/dsh --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION" \
+        "@deepseek-ai/dsh-browser-use@$DSH_VERSION" \
+        "@deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp@$DSH_VERSION" \
+        chrome-devtools-mcp@1.9.0 @modelcontextprotocol/sdk@1.30.0
+COPY patch-browser-mcp.mjs /opt/dsh/
+RUN node /opt/dsh/patch-browser-mcp.mjs && rm /opt/dsh/patch-browser-mcp.mjs
+COPY browser-preview/ /opt/dsh/browser-preview/
+COPY browser.patch.yml /opt/dsh/
 COPY dsh-start.mjs workspace-page.mjs activity.patch.yml activity.mjs /usr/local/lib/
 
 ENV DSH_HOME=/dsh-home

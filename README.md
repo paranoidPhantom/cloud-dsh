@@ -35,7 +35,11 @@ Use `docker compose logs workspace-controller` to check provisioning errors. The
 
 ## Workspace image
 
-`docker compose build workspace-image` builds `cloud-dsh-workspace:local` with the published `@deepseek-ai/dsh` npm package. The version is pinned in `dsh/Dockerfile`; the build does not compile DSH from source. The image uses Debian slim and includes Git/SSH, Python, Node.js, and common shell tools, but no browser or build toolchain.
+`docker compose build workspace-image` builds `cloud-dsh-workspace:local` with the published `@deepseek-ai/dsh` npm package. The version is pinned in `dsh/Dockerfile`; the build does not compile DSH from source. The image includes Google Chrome Stable and Chrome DevTools MCP alongside Git/SSH, Python, Node.js, and common shell tools.
+
+New and existing workspaces get browser tools when recreated from the image. Chrome runs headlessly as the workspace user, with an ephemeral profile and a loopback-only debugging port. One live DSH session at a time can claim the workspace browser. The host must support unprivileged user namespaces. The [workspace seccomp profile](./config/chrome-seccomp.json) is based on [Moby's default profile](https://github.com/moby/profiles/blob/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json) for amd64 and arm64, with `CLONE_NEWUSER` allowed for Chrome's sandbox.
+
+In the right sidebar guide, open **Browser Preview** to watch the tab targeted by the workspace's latest browser tool call. The preview uses a separate MCP client and requests up to one 640 × 400 JPEG per second when visible. Frames are not saved or added to the conversation. An open preview does not prevent idle shutdown.
 
 ## Manage users
 

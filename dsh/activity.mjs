@@ -55,7 +55,7 @@ export function apply(ctx) {
     for (const agent of agents) {
       if (agent.status === 'running') return 'running-turn';
       if (agent.inbox.nextTurn.length > 0 ||
-          agent.inbox.nextStep.some(message => message.source.kind === 'user')) return 'queued-input';
+        agent.inbox.nextStep.some(message => message.source.kind === 'user')) return 'queued-input';
     }
     if (ctx.jobs.list().some(liveJob)) return 'active-job';
     for (const id of ids) {
