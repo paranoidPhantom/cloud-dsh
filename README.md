@@ -39,9 +39,7 @@ Use `docker compose logs workspace-controller` to check provisioning errors. The
 
 ## Manage users
 
-Open `/admin/` for fullscreen DSH Settings or `/dozzle/` for container logs. Only the **first numeric ID** in `config/allowed_ids` has access after Telegram login. Blank lines and comments do not count. Reorder the IDs to transfer access.
-
-Admin Settings opens on Models and uses its own persistent `admin-home` volume. Changes stay in the admin instance; they do not set workspace defaults or grant providers to workspaces.
+Open `/dozzle/` to view this project's container logs. Only the **first numeric ID** in `config/allowed_ids` has access after Telegram login. Blank lines and comments do not count. Reorder the IDs to transfer access.
 
 The controller watches `config/allowed_ids` and applies changes without restarting Compose. New IDs receive a copy of the template on first access; existing workspaces are never reseeded. Removing an ID drops its routes and removes its container and network but keeps `users/<id>/` for recovery. On graceful shutdown, including `docker compose down`, the controller stops and removes managed workspace containers but keeps their images, networks, and host-mounted files. After a restart, it recreates containers from the current workspace image on demand. Manage the workspaces through the allowlist, not as Compose services.
 
@@ -51,7 +49,7 @@ New web profiles start with `dshmarket@1.88.2`. Edit [template/plugins.txt](./te
 
 `users/<id>/workspace/` holds that user’s files. The previous single-user `workspace/` and `dsh-config/` are not migrated or deleted. Assign any old data to its intended owner explicitly; never put credentials in the template.
 
-Use this shared hostname for trusted collaborators. Containers have separate storage and networks, but browsers treat all workspaces and `/admin/` as one origin.
+Use this shared hostname for trusted collaborators. Containers have separate storage and networks, but browsers treat all workspaces as one origin.
 
 ## Cordis configuration
 

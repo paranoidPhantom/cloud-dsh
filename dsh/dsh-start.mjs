@@ -2,25 +2,22 @@ import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
-import { createAdminProxy } from './admin-proxy.mjs';
 import { buttonStyle, workspacePage } from './workspace-page.mjs';
 
 const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
-const admin = publicUrl.pathname === '/admin/';
-const prefix = `dsh web: ${publicUrl.href}?token=`;
-const deploymentPatch = admin ? '/opt/dsh/node_modules/cloud-dsh-admin/cordis.patch.yml' : '/usr/local/lib/activity.patch.yml';
+const prefix = `dsh web: ${publicUrl.origin}/?token=`;
 let launchPath;
 
 // Forward to DSH's loopback listener under dumb-init. DSH's launcher must see
 // --patch before the first web option.
 const port = process.env.DSH_PORT || '3080';
-const relayProcess = admin ? undefined : spawn('socat', [
+const relayProcess = spawn('socat', [
   `TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr,fork`, 'TCP:127.0.0.1:3081',
 ], { stdio: ['ignore', 'ignore', 'inherit'] });
 const child = spawn('dsh', [
-  'web', ...process.argv.slice(2), '--patch', deploymentPatch, '--no-open', '--port', '3081',
+  'web', ...process.argv.slice(2), '--patch', '/usr/local/lib/activity.patch.yml', '--no-open', '--port', '3081',
   '--trusted-host', `localhost:${port}`, '--trusted-host', `127.0.0.1:${port}`,
-  '--trusted-host', publicUrl.host, '--public-url', publicUrl.href,
+  '--trusted-host', publicUrl.host, '--public-url', publicUrl.origin,
 ], {
   stdio: ['inherit', 'pipe', 'pipe'],
 });
@@ -31,8 +28,8 @@ function relay(input, output) {
     if (text.startsWith(prefix)) {
       const token = text.slice(prefix.length);
       if (!launchPath && /^[A-Za-z0-9_-]+$/.test(token)) {
-        launchPath = `${publicUrl.pathname}?token=${token}`;
-        output.write(`dsh web: ready at ${publicUrl.pathname}\n`);
+        launchPath = `/?token=${token}`;
+        output.write('dsh web: ready at /\n');
       }
       return;
     }
@@ -53,13 +50,13 @@ function showLaunchPage(res, headers) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!launchPath) return res.writeHead(503, { 'Retry-After': '3' }).end('DSH is starting. Reload to retry.');
   workspacePage(res, 200, {
-    title: admin ? 'Opening global settings' : 'Opening your workspace',
-    body: `<p class="description">${admin ? 'DeepSeek Harness global settings are ready.' : 'Your private DeepSeek Harness workspace is ready.'}</p>
-<a class="button" id="continue" href="${launchPath}">${admin ? 'Continue to settings' : 'Continue to workspace'}</a>`,
+    title: 'Opening your workspace',
+    body: `<p class="description">Your private DeepSeek Harness workspace is ready.</p>
+<a class="button" id="continue" href="${launchPath}">Continue to workspace</a>`,
     script: launchScript,
     style: buttonStyle,
   });
-  if (!admin) console.log('Workspace launch page issued for authenticated Telegram user:', JSON.stringify({
+  console.log('Workspace launch page issued for authenticated Telegram user:', JSON.stringify({
     telegramId: headers['x-forwarded-email'],
     user: headers['x-forwarded-user'],
     username: headers['x-forwarded-preferred-username'],
@@ -69,7 +66,7 @@ function showLaunchPage(res, headers) {
 
 // The workspace router sends GET / here after OAuth authentication and ID matching.
 // Token exchanges and other routes go directly to DSH.
-const server = admin ? createAdminProxy(publicUrl.host, showLaunchPage, () => Boolean(launchPath)) : createServer((req, res) => {
+const server = createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/healthz' && req.socket.remoteAddress === '127.0.0.1') {
     return res.writeHead(launchPath ? 204 : 503).end();
   }
@@ -99,14 +96,14 @@ const server = admin ? createAdminProxy(publicUrl.host, showLaunchPage, () => Bo
 });
 
 server.listen(3082, '0.0.0.0');
-relayProcess?.on('error', () => console.error('Could not start DSH port forwarder.'));
-relayProcess?.on('close', () => {
+relayProcess.on('error', () => console.error('Could not start DSH port forwarder.'));
+relayProcess.on('close', () => {
   if (child.exitCode === null && child.signalCode === null) child.kill();
 });
 child.on('error', () => console.error('Could not start DSH.'));
 child.on('exit', () => { launchPath = undefined; });
 child.on('close', (code) => {
-  relayProcess?.kill();
+  relayProcess.kill();
   server.close();
   server.closeAllConnections();
   process.exitCode = code ?? 1;
