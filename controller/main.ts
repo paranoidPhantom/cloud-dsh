@@ -3,7 +3,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import {
   claimIdle, composeContainer, connect, createNetwork, disconnect, inspect, kindLabel, managedContainers,
-  managedNetworks, projectLabel, remove, removeNetwork, start, stop, userLabel,
+  kill, managedNetworks, projectLabel, remove, removeNetwork, start, stop, userLabel,
 } from './docker.ts';
 import { activeAllowlist, allowlist, configDir, parseIds, publishRoutes, writeIfChanged } from './config.ts';
 import { createWorkspace, seed } from './workspace.ts';
@@ -180,11 +180,11 @@ async function shutdown(): Promise<void> {
     const containers = await managedContainers(projectName);
     const results = await Promise.allSettled(containers.filter(item => item.Labels[kindLabel] === 'workspace')
       .map(async item => {
-        await stop(item.Id);
-        await remove(item.Id);
+        const { State } = await inspect(item.Id);
+        if (State.Status === 'running') await kill(item.Id);
       }));
     for (const result of results) {
-      if (result.status === 'rejected') console.error('Could not stop or remove workspace:', result.reason);
+      if (result.status === 'rejected') console.error('Could not kill workspace:', result.reason);
     }
   }
 }

@@ -101,6 +101,10 @@ export function stop(id: string): Promise<void> {
   return api('POST', `/containers/${id}/stop?t=5`);
 }
 
+export function kill(id: string): Promise<void> {
+  return api('POST', `/containers/${id}/kill`);
+}
+
 export function remove(id: string, force = false): Promise<void> {
   return api('DELETE', `/containers/${id}?force=${force ? 1 : 0}`);
 }
