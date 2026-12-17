@@ -3,7 +3,7 @@ import { performance } from 'node:perf_hooks';
 
 export const inject = ['agents', 'appReady', 'jobs', 'schedule', 'sessions', 'terminalController', 'webServer'];
 
-const idleMs = 60_000;
+const idleMs = 300_000;
 const drainMs = 30_000;
 const readOnlyCalls = new Set(['list', 'search', 'page', 'projections', 'get', 'state']);
 
