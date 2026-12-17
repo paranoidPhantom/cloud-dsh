@@ -14,7 +14,8 @@ export function registerBridge(ctx, path, origin, sessions) {
         socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
         return;
       }
-      const chats = new URL(req.url, origin).searchParams.getAll('chat');
+       const requestUrl = new URL(req.url, origin);
+       const chats = requestUrl.searchParams.getAll('chat');
       const chat = chats.length === 1 ? chats[0] : undefined;
       server.handleUpgrade(req, socket, head, async ws => {
         ws.on('error', () => ws.terminate());
@@ -26,7 +27,9 @@ export function registerBridge(ctx, path, origin, sessions) {
           if (ws.readyState !== WebSocket.OPEN) return;
           const session = await sessions.get(agent);
           const slot = await session.acquire();
-          if (ws.readyState === WebSocket.OPEN) await streamPage(ws, slot);
+           const width = Number(requestUrl.searchParams.get('width'));
+           const height = Number(requestUrl.searchParams.get('height'));
+           if (ws.readyState === WebSocket.OPEN) await streamPage(ws, slot, { width, height });
         } catch {
           ws.close(1011, 'Could not open chat browser.');
         }

@@ -61,7 +61,7 @@ export async function registerBrowsers(ctx) {
           executablePath: '/usr/bin/google-chrome-stable', userDataDir, headless: true,
           defaultViewport: null, ignoreDefaultArgs: fresh ? [] : ['about:blank'],
           handleSIGTERM: false, handleSIGINT: false,
-          args: ['--restore-last-session', '--window-size=1280,800', '--disable-dev-shm-usage',
+            args: ['--restore-last-session', '--window-size=1920,1080', '--disable-dev-shm-usage',
             '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check'],
         });
         const slot = {

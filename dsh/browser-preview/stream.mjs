@@ -24,7 +24,7 @@ async function input(cdp, message) {
   }
 }
 
-export async function streamPage(ws, slot) {
+export async function streamPage(ws, slot, requestedSize = {}) {
   const { browser } = slot;
   const send = data => ws.send(JSON.stringify(data));
   const pages = new Map();
@@ -32,7 +32,10 @@ export async function streamPage(ws, slot) {
   let selected;
   let creating = false;
   let cdp;
-  let size = { maxWidth: 1280, maxHeight: 800 };
+  let size = {
+    maxWidth: Number.isFinite(requestedSize.width) ? Math.max(320, Math.min(1920, requestedSize.width)) : 1920,
+    maxHeight: Number.isFinite(requestedSize.height) ? Math.max(200, Math.min(1080, requestedSize.height)) : 1080,
+  };
   let lastFrame;
   let inFlight = false;
   let closed = false;
@@ -52,7 +55,7 @@ export async function streamPage(ws, slot) {
 
   function cast(session) {
     return session.send('Page.startScreencast', {
-      format: 'jpeg', quality: 70, everyNthFrame: 1, maxFramesInFlight: 1, ...size,
+      format: 'jpeg', quality: 82, everyNthFrame: 1, maxFramesInFlight: 1, ...size,
     });
   }
 
@@ -110,7 +113,7 @@ export async function streamPage(ws, slot) {
     if (message.type === 'select') return select([...pages.keys()].find(target => pages.get(target) === message.id));
     if (message.type === 'size') {
       if (![message.width, message.height].every(Number.isFinite)) return;
-      size = { maxWidth: Math.max(320, Math.min(1920, message.width)), maxHeight: Math.max(200, Math.min(1200, message.height)) };
+       size = { maxWidth: Math.max(320, Math.min(1920, message.width)), maxHeight: Math.max(200, Math.min(1080, message.height)) };
       if (cdp) {
         const session = cdp;
         await session.send('Page.stopScreencast');

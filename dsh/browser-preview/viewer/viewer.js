@@ -12,6 +12,8 @@ const tabs = byId('tabs');
 const template = byId('tab').content;
 const url = new URL('./ws', location.href);
 url.search = location.search;
+url.searchParams.set('width', '1920');
+url.searchParams.set('height', '1080');
 url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
 let socket;
 let retryTimer;
@@ -20,6 +22,7 @@ let nextActivity = 0;
 let selected;
 let frame;
 let toastTimer;
+const context = canvas.getContext('2d', { alpha: false, desynchronized: true });
 
 // The same-origin iframe has its own CSS scope and SVG symbol table.
 function syncTheme() {
@@ -31,7 +34,9 @@ function syncTheme() {
   for (const name of ['bg-base', 'bg-layer-1', 'label-primary', 'label-secondary', 'label-on-color',
     'border-l3', 'interactive-bg-hover', 'brand-primary']) {
     const token = `--dsw-alias-${name}`;
-    style.setProperty(token, host.getPropertyValue(token));
+    const value = host.getPropertyValue(token).trim();
+    if (value) style.setProperty(token, value);
+    else style.removeProperty(token);
   }
   const defs = byId('icons');
   for (const icon of defs.children) {
@@ -128,7 +133,7 @@ function fit() {
   canvas.style.height = `${frame.height * scale}px`;
 }
 function resize() {
-  send('size', { width: Math.round(display.clientWidth * devicePixelRatio), height: Math.round(display.clientHeight * devicePixelRatio) });
+  fit();
 }
 let resizeTimer;
 new ResizeObserver(() => {
@@ -146,7 +151,7 @@ async function receive({ data, target }) {
       if (current === frame && socket === target) {
         canvas.width = image.width;
         canvas.height = image.height;
-        canvas.getContext('2d').drawImage(image, 0, 0);
+        context.drawImage(image, 0, 0);
         fit();
       }
       image.close();
@@ -222,6 +227,41 @@ const modifiers = e => Number(e.altKey) + 2 * e.ctrlKey + 4 * e.metaKey + 8 * e.
 const pointer = { pointerdown: 'mousePressed', pointerup: 'mouseReleased', pointermove: 'mouseMoved', pointercancel: 'mouseReleased', wheel: 'mouseWheel' };
 let clicks = 0;
 let lastDown;
+let pendingMove;
+let pendingWheel;
+let motionFrame;
+
+function pointerFields(e, rect) {
+  return {
+    x: (e.clientX - rect.left) * frame.width / rect.width,
+    y: (e.clientY - rect.top) * frame.height / rect.height,
+    button: ['left', 'middle', 'right'][e.button] || (e.buttons & 1 ? 'left' : e.buttons & 2 ? 'right' : 'none'),
+    buttons: e.buttons, modifiers: modifiers(e), clickCount: clicks, deltaX: e.deltaX, deltaY: e.deltaY,
+  };
+}
+
+function flushMotion() {
+  if (motionFrame !== undefined) cancelAnimationFrame(motionFrame);
+  motionFrame = undefined;
+  if (pendingMove) {
+    const move = pendingMove;
+    pendingMove = undefined;
+    send('mouseMoved', move);
+  }
+  if (pendingWheel) {
+    const wheel = pendingWheel;
+    pendingWheel = undefined;
+    send('mouseWheel', wheel);
+  }
+}
+
+function scheduleMotion() {
+  motionFrame ??= requestAnimationFrame(() => {
+    motionFrame = undefined;
+    flushMotion();
+  });
+}
+
 for (const [event, type] of Object.entries(pointer)) {
   canvas.addEventListener(event, e => {
     e.preventDefault();
@@ -233,17 +273,28 @@ for (const [event, type] of Object.entries(pointer)) {
       clicks = lastDown && e.timeStamp - lastDown.timeStamp < 400 && Math.hypot(e.x - lastDown.x, e.y - lastDown.y) < 5 ? clicks + 1 : 1;
       lastDown = e;
     }
-    const button = e.buttons & 1 ? 'left' : e.buttons & 2 ? 'right' : 'none';
-    send(type, {
-      x: (e.clientX - rect.left) * frame.width / rect.width, y: (e.clientY - rect.top) * frame.height / rect.height,
-      button: event === 'wheel' ? 'none' : ['left', 'middle', 'right'][e.button] || button,
-      buttons: e.buttons, modifiers: modifiers(e), clickCount: clicks, deltaX: e.deltaX, deltaY: e.deltaY,
-    });
+    const fields = pointerFields(e, rect);
+    if (event === 'pointermove') {
+      pendingMove = fields;
+      scheduleMotion();
+    } else if (event === 'wheel') {
+      if (pendingWheel) {
+        pendingWheel.deltaX += fields.deltaX;
+        pendingWheel.deltaY += fields.deltaY;
+        pendingWheel.x = fields.x;
+        pendingWheel.y = fields.y;
+      } else pendingWheel = { ...fields, button: 'none' };
+      scheduleMotion();
+    } else {
+      flushMotion();
+      send(type, fields);
+    }
   }, { passive: false });
 }
 canvas.oncontextmenu = e => e.preventDefault();
 canvas.onkeydown = canvas.onkeyup = e => {
   e.preventDefault();
+  flushMotion();
   const down = e.type === 'keydown';
   const printable = e.key.length === 1 || e.key === 'Enter';
   const text = down && printable && !e.ctrlKey && !e.metaKey && !e.altKey ? (e.key === 'Enter' ? '\r' : e.key) : undefined;
