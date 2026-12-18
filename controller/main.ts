@@ -7,8 +7,9 @@ import {
 } from './docker.ts';
 import { activeAllowlist, allowlist, configDir, parseIds, publishRoutes, writeIfChanged } from './config.ts';
 import { createWorkspace, seed } from './workspace.ts';
-import { trace } from '../trace.mjs';
+import { createTrace } from '../trace.mjs';
 
+const trace = createTrace('controller');
 const project = process.env.PROJECT_NAME;
 const publicHost = process.env.PUBLIC_HOST;
 if (!project || !publicHost) throw new Error('PROJECT_NAME and PUBLIC_HOST are required');
