@@ -117,7 +117,7 @@ services:
       CLOUD_DSH_TRACE: ${CLOUD_DSH_TRACE:-0}
     volumes:
       - ./controller:/controller:ro
-      - ./dsh/trace.mjs:/controller/trace.mjs:ro
+      - ./dsh/trace.mjs:/trace.mjs:ro
       - ./config:/config:ro
       - ./template:/template:ro
       - ./users:/users

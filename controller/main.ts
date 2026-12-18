@@ -7,7 +7,7 @@ import {
 } from './docker.ts';
 import { activeAllowlist, allowlist, configDir, parseIds, publishRoutes, writeIfChanged } from './config.ts';
 import { createWorkspace, seed } from './workspace.ts';
-import { trace } from './trace.mjs';
+import { trace } from '../trace.mjs';
 
 const project = process.env.PROJECT_NAME;
 const publicHost = process.env.PUBLIC_HOST;
