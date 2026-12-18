@@ -1,5 +1,17 @@
 import { createServer } from 'node:http';
 import { performance } from 'node:perf_hooks';
+import { createTrace, tracePath } from './trace.mjs';
+
+const trace = createTrace('dsh');
+trace('plugin.loaded');
+const startupRequestLimit = 100;
+let tracedRequests = 0;
+
+function traceStartupRequest(event, fields) {
+  if (tracedRequests >= startupRequestLimit) return;
+  tracedRequests++;
+  trace(event, fields);
+}
 
 export const inject = ['agents', 'appReady', 'jobs', 'schedule', 'sessions', 'terminalController', 'webServer'];
 
@@ -8,6 +20,7 @@ const drainMs = 30_000;
 const readOnlyCalls = new Set(['list', 'search', 'page', 'projections', 'get', 'state']);
 
 export function apply(ctx) {
+  trace('plugin.apply');
   let ready = false;
   let lastActivity = performance.now();
   let lastActivityReason = 'recent-startup';
@@ -19,13 +32,14 @@ export function apply(ctx) {
   };
   const draining = () => performance.now() < drainingUntil;
 
-  ctx.effect(() => ctx.appReady.onReady(() => { ready = true; touch('recent-startup'); }));
+  ctx.effect(() => ctx.appReady.onReady(() => { ready = true; touch('recent-startup'); trace('app.ready'); }));
   ctx.on('agent/status', () => touch('recent-turn'), { global: true });
   ctx.effect(() => ctx.jobs.events.subscribe({ owners: 'all' }, event => {
     if (event.type === 'registered' || event.type === 'settled') touch('recent-job');
   }));
 
   ctx.on('webserver/request', async (req, res, next) => {
+    traceStartupRequest('http.request', { method: req.method, path: tracePath(req.url), ready });
     if (draining()) {
       res.writeHead(503, { 'Cache-Control': 'no-store', 'Retry-After': '3' }).end();
       return;
@@ -37,6 +51,7 @@ export function apply(ctx) {
   }, { prepend: true });
 
   ctx.on('connection/request', async (req, res, next) => {
+    traceStartupRequest('rpc.request', { method: req.method, path: tracePath(req.url), ready });
     const operation = req.url?.split('?')[0]?.split('/').at(-1);
     const counts = req.method === 'POST' && !readOnlyCalls.has(operation);
     if (counts) touch('recent-rpc');
@@ -44,6 +59,7 @@ export function apply(ctx) {
   });
 
   ctx.on('webserver/upgrade', async (_req, socket, _head, _peer, next) => {
+    traceStartupRequest('http.upgrade', { path: tracePath(_req.url), ready });
     if (draining()) socket.destroy();
     else await next();
   }, { prepend: true });

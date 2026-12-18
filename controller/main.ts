@@ -7,6 +7,7 @@ import {
 } from './docker.ts';
 import { activeAllowlist, allowlist, configDir, parseIds, publishRoutes, writeIfChanged } from './config.ts';
 import { createWorkspace, seed } from './workspace.ts';
+import { trace } from './trace.mjs';
 
 const project = process.env.PROJECT_NAME;
 const publicHost = process.env.PUBLIC_HOST;
@@ -25,6 +26,8 @@ function labels(uid: string, kind: string): Record<string, string> {
 }
 
 async function reconcile(): Promise<void> {
+  const reconcileStartedAt = performance.now();
+  trace('reconcile.start');
   // Validate the whole file before making changes, including updates to OAuth's copy.
   const ids = parseIds(await readFile(allowlist, 'utf8'));
   const desired = new Set(ids);
@@ -50,7 +53,9 @@ async function reconcile(): Promise<void> {
     const network = userNetworks.get(uid);
     if (!id || !network || !attached.has(network.Id)) continue;
     const { State } = await inspect(id);
+    trace('container.inspect', { uid, phase: 'reconcile', state: State.Status, health: State.Health?.Status });
     if (State.Status !== 'running' || State.Health?.Status !== 'healthy') continue;
+    trace('container.healthy', { uid });
     const activity = wakeRequests.has(uid) ? 'wake-requested' : await claimIdle(id).catch(() => 'probe-failed');
     if (activity === 'idle') {
       readyIds.delete(uid);
@@ -61,9 +66,11 @@ async function reconcile(): Promise<void> {
     wakeRequests.delete(uid);
   }
   await publishRoutes(ids, ready);
+  trace('routes.published', { allowedUsers: ids.length, readyUsers: ready.size });
   readyIds = new Set(ready.keys());
   await writeIfChanged(activeAllowlist, ids.length ? `${ids.join('\n')}\n` : '');
   await writeFile(readyFile, '');
+  trace('readiness.published', { readyUsers: readyIds.size });
 
   for (const item of containers) {
     const kind = item.Labels[kindLabel];
@@ -85,23 +92,35 @@ async function reconcile(): Promise<void> {
     if (shuttingDown) break;
     if (!wakeRequests.has(uid)) continue;
     try {
+      trace('workspace.wake.start', { uid });
       const name = `${projectName}-dsh-${uid}`;
       let id = workspaces.get(uid);
-      if (!id) await seed(uid, hostUsers, labels(uid, 'seed'));
+      if (!id) {
+        trace('workspace.seed.request', { uid });
+        await seed(uid, hostUsers, labels(uid, 'seed'));
+        trace('workspace.seed.complete', { uid });
+      }
       const network = userNetworks.get(uid) ?? await createNetwork(name, labels(uid, 'network'));
       if (!attached.has(network.Id)) await connect(network, router.Id);
       if (!id) {
+        trace('container.create.request', { uid });
         ({ Id: id } = await createWorkspace(name, uid, network, labels(uid, 'workspace'), hostUsers, hostConfig, host));
+        trace('container.create.complete', { uid });
       }
       const { State } = await inspect(id);
+      trace('container.inspect', { uid, phase: 'wake', state: State.Status });
       if (State.Status === 'created' || State.Status === 'exited') {
+        trace('container.start.request', { uid, state: State.Status });
         await start(id);
+        trace('container.start.complete', { uid });
         console.log(`Started workspace ${uid}`);
       }
     } catch (err) {
+      trace('workspace.wake.error', { uid, errorCode: (err as NodeJS.ErrnoException)?.code });
       console.error(`Workspace ${uid}:`, err);
     }
   }
+  trace('reconcile.end', { durationMs: Math.round(performance.now() - reconcileStartedAt) });
 }
 
 let shuttingDown = false;
@@ -156,6 +175,7 @@ const wakeServer = createServer(async (req, res) => {
     if (shuttingDown) return res.writeHead(503).end();
     if (req.method === 'POST') {
       wakeRequests.add(uid);
+      trace('wake.accepted', { uid });
       schedule();
     }
     res.writeHead(readyIds.has(uid) ? 204 : 202).end();

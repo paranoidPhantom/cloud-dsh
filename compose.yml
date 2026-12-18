@@ -91,6 +91,7 @@ services:
     command: [node, /service/wake.mjs]
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?set in .env}
+      CLOUD_DSH_TRACE: ${CLOUD_DSH_TRACE:-0}
     volumes:
       - ./dsh:/service:ro
       - ./config/oauth2-proxy/sign_in.html:/etc/cloud-dsh/sign_in.html:ro
@@ -113,8 +114,10 @@ services:
     environment:
       PROJECT_NAME: ${COMPOSE_PROJECT_NAME:?project name required}
       PUBLIC_HOST: ${PUBLIC_HOST:?set in .env}
+      CLOUD_DSH_TRACE: ${CLOUD_DSH_TRACE:-0}
     volumes:
       - ./controller:/controller:ro
+      - ./dsh/trace.mjs:/controller/trace.mjs:ro
       - ./config:/config:ro
       - ./template:/template:ro
       - ./users:/users

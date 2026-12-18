@@ -24,7 +24,7 @@ COPY browser-preview/mcp.mjs /opt/dsh/browser-preview/
 RUN node /opt/dsh/browser-preview/mcp.mjs --catalog
 COPY browser-preview/ /opt/dsh/browser-preview/
 COPY browser.patch.yml browser-runtime.mjs /opt/dsh/
-COPY dsh-start.mjs workspace-page.mjs activity.patch.yml activity.mjs /usr/local/lib/
+COPY dsh-start.mjs workspace-page.mjs activity.patch.yml activity.mjs trace.mjs /usr/local/lib/
 
 ENV DSH_HOME=/dsh-home
 ENV PATH=/opt/dsh/node_modules/.bin:$PATH

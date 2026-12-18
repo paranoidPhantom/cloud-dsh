@@ -2,8 +2,11 @@ import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { createInterface } from 'node:readline';
 import { stripVTControlCharacters } from 'node:util';
+import { createTrace } from './trace.mjs';
 import { buttonStyle, workspacePage } from './workspace-page.mjs';
 
+const trace = createTrace('workspace');
+trace('entrypoint.start');
 const publicUrl = new URL(process.env.DSH_PUBLIC_URL);
 const prefix = `dsh web: ${publicUrl.origin}/?token=`;
 let launchPath;
@@ -14,6 +17,7 @@ const port = process.env.DSH_PORT || '3080';
 const relayProcess = spawn('socat', [
   `TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr,fork`, 'TCP:127.0.0.1:3081',
 ], { stdio: ['ignore', 'ignore', 'inherit'] });
+const dshStartedAt = performance.now();
 const child = spawn('dsh', [
   'web', ...process.argv.slice(2), '--patch', '/usr/local/lib/activity.patch.yml',
   '--patch', '/opt/dsh/browser.patch.yml', '--no-open', '--port', '3081',
@@ -22,6 +26,7 @@ const child = spawn('dsh', [
 ], {
   stdio: ['inherit', 'pipe', 'pipe'],
 });
+trace('dsh.spawn', { port: 3081, wrapperPort: port });
 
 function relay(input, output) {
   createInterface({ input, crlfDelay: Infinity }).on('line', (line) => {
@@ -30,6 +35,7 @@ function relay(input, output) {
       const token = text.slice(prefix.length);
       if (!launchPath && /^[A-Za-z0-9_-]+$/.test(token)) {
         launchPath = `/?token=${token}`;
+        trace('dsh.launch_token', { durationMs: Math.round(performance.now() - dshStartedAt) });
         output.write('dsh web: ready at /\n');
       }
       return;
@@ -49,7 +55,10 @@ const launchScript = "window.addEventListener('load', () => location.replace(doc
 function showLaunchPage(res, headers) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  if (!launchPath) return res.writeHead(503, { 'Retry-After': '3' }).end('DSH is starting. Reload to retry.');
+  if (!launchPath) {
+    trace('launch.page.served', { httpStatus: 503 });
+    return res.writeHead(503, { 'Retry-After': '3' }).end('DSH is starting. Reload to retry.');
+  }
   workspacePage(res, 200, {
     title: 'Opening your workspace',
     body: `<p class="description">Your private DeepSeek Harness workspace is ready.</p>
@@ -57,6 +66,7 @@ function showLaunchPage(res, headers) {
     script: launchScript,
     style: buttonStyle,
   });
+  trace('launch.page.served', { httpStatus: 200 });
   console.log('Workspace launch page issued for authenticated Telegram user:', JSON.stringify({
     telegramId: headers['x-forwarded-email'],
     user: headers['x-forwarded-user'],
@@ -67,9 +77,15 @@ function showLaunchPage(res, headers) {
 
 // The workspace router sends GET / here after OAuth authentication and ID matching.
 // Token exchanges and other routes go directly to DSH.
+let healthReadyLogged = false;
 const server = createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/healthz' && req.socket.remoteAddress === '127.0.0.1') {
-    return res.writeHead(launchPath ? 204 : 503).end();
+    const ready = Boolean(launchPath);
+    if (ready && !healthReadyLogged) {
+      healthReadyLogged = true;
+      trace('healthz.ready', { port: 3082 });
+    }
+    return res.writeHead(ready ? 204 : 503).end();
   }
   if (req.url?.split('?')[0] !== '/') return res.writeHead(404).end();
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
@@ -96,7 +112,7 @@ const server = createServer((req, res) => {
   req.pipe(upstream);
 });
 
-server.listen(3082, '0.0.0.0');
+server.listen(3082, '0.0.0.0', () => trace('http.listening', { port: 3082 }));
 // DSH owns browser shutdown along with the web server. Forward container signals so
 // its plugin cleanup runs before persistent profiles are reused.
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal));
@@ -104,8 +120,14 @@ relayProcess.on('error', () => console.error('Could not start DSH port forwarder
 relayProcess.on('close', () => {
   if (child.exitCode === null && child.signalCode === null) child.kill();
 });
-child.on('error', () => console.error('Could not start DSH.'));
-child.on('exit', () => { launchPath = undefined; });
+child.on('error', err => {
+  trace('dsh.spawn_error', { errorCode: err.code });
+  console.error('Could not start DSH.');
+});
+child.on('exit', (code, signal) => {
+  launchPath = undefined;
+  trace('dsh.exit', { code, signal });
+});
 child.on('close', (code) => {
   relayProcess.kill();
   server.close();
