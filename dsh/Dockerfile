@@ -1,6 +1,6 @@
 FROM node:24.24.0-trixie-slim
 
-ARG DSH_VERSION=0.3.0-rc.2
+ARG DSH_VERSION=0.3.0-rc.4
 LABEL org.opencontainers.image.source="https://github.com/deepseek-ai/deepseek-harness" \
       org.opencontainers.image.version="$DSH_VERSION"
 
