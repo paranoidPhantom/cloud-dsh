@@ -1,5 +1,26 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { dirname, join } from 'node:path';
+
+const INSTALLATION_NODE_MODULES = '/opt/dsh/node_modules';
+
+function isInsideProfile(importer) {
+  if (!importer || importer.startsWith('/$bunfs/')) return false;
+  const homes = [process.env.DSH_HOME, '/dsh-home'].filter(Boolean);
+  return homes.some((home) => importer.startsWith(home.endsWith('/') ? home : `${home}/`));
+}
+
+function resolveProfileImport(specifier, importer) {
+  try {
+    const local = Bun.resolveSync(specifier, dirname(importer));
+    if (local.startsWith('/')) return local;
+  } catch {}
+  try {
+    const fallback = Bun.resolveSync(specifier, INSTALLATION_NODE_MODULES);
+    if (fallback.startsWith('/')) return fallback;
+  } catch {}
+  return undefined;
+}
 
 function skipString(code, start) {
   const quote = code[start];
@@ -239,6 +260,22 @@ function patchPackageJsonAnchor(code, path) {
 export const bunCompatPlugin = {
   name: 'dsh-bun-compat',
   setup(build) {
+    let resolvingProfileImport = false;
+    build.onResolve({ filter: /.*/ }, (args) => {
+      if (resolvingProfileImport || !isInsideProfile(args.importer)) return undefined;
+      if (!args.importer.includes('/profiles/') || !args.importer.includes('/node_modules/')) return undefined;
+      if (!/\.(?:[cm]?[jt]sx?)$/.test(args.importer)) return undefined;
+      if (isBuiltin(args.path)) return undefined;
+      if (args.path.startsWith('.') || args.path.startsWith('/') || args.path.startsWith('#') || args.path.includes(':')) return undefined;
+      if (args.path === 'rrule' || args.path === 'node-addon-require-builtin') return undefined;
+      resolvingProfileImport = true;
+      try {
+        const path = resolveProfileImport(args.path, args.importer);
+        return path === undefined ? undefined : { path };
+      } finally {
+        resolvingProfileImport = false;
+      }
+    });
     // rrule's package "module" entry has no default export; its CJS main does.
     build.onResolve({ filter: /^rrule$/ }, () => ({ path: '/opt/dsh/node_modules/rrule/dist/es5/rrule.js' }));
     build.onResolve({ filter: /^node-addon-require-builtin$/ }, () => ({

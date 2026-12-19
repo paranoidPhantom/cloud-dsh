@@ -12,7 +12,7 @@ plugin({
       if (args.importer
         && args.kind === 'dynamic-import'
         && args.path.startsWith('/')
-        && /\.(?:js|mjs|cjs)$/.test(args.path)) {
+        && /\.(?:[cm]?[jt]sx?)$/.test(args.path)) {
         appendFileSync(logPath, `${args.path}\n`);
       }
       return undefined;

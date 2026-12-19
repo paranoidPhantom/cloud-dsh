@@ -57,6 +57,8 @@ Opening `/` after Telegram sign-in starts your workspace on demand. After five m
 
 New web profiles start with `dshmarket@1.88.2`. Edit [template/plugins.txt](./template/plugins.txt) to change the defaults: one pinned npm package per line, or an empty file for none. Provisioning installs them once, before the workspace starts; no image rebuild is needed. Existing profiles are not updated; users on an older, incompatible DSH Market version can update it separately.
 
+Workspaces run DSH under Bun by default. On start, the container compiles the profile's active installed plugins into a cached Bun AOT executable. The first start after installing or changing plugins or profile config recompiles once; later wakes reuse the cached executable. Plugin changes require a workspace restart. If compilation fails, the workspace falls back to the Node runtime.
+
 `users/<id>/workspace/` holds that user’s files. The previous single-user `workspace/` and `dsh-config/` are not migrated or deleted. Assign any old data to its intended owner explicitly; never put credentials in the template.
 
 Use this shared hostname for trusted collaborators. Containers have separate storage and networks, but browsers treat all workspaces as one origin.

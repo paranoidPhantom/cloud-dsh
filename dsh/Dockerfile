@@ -29,14 +29,13 @@ COPY bun-compat/ /usr/local/lib/bun-compat/
 COPY bun.patch.yml /usr/local/lib/bun.patch.yml
 COPY dsh-start.mjs workspace-page.mjs activity.patch.yml activity.mjs trace.mjs /usr/local/lib/
 RUN bun /usr/local/lib/bun-compat/compile-wrapper.mjs \
-    && bun /usr/local/lib/bun-compat/compile.mjs \
-    && rm /usr/local/bin/bun
+    && bun /usr/local/lib/bun-compat/compile.mjs
 
 ENV DSH_HOME=/dsh-home
 ENV MIMALLOC_PURGE_DELAY=0
 ENV PATH=/opt/dsh/node_modules/.bin:$PATH
 WORKDIR /home/node
 USER node
-RUN test "$(dsh --version)" = "$DSH_VERSION" && test -x /usr/local/bin/dsh-aot && test -x /usr/local/bin/dsh-start && pnpm --version
+RUN test "$(dsh --version)" = "$DSH_VERSION" && test -x /usr/local/bin/bun && test -x /usr/local/bin/dsh-aot && test -x /usr/local/bin/dsh-start && pnpm --version
 EXPOSE 3080 3082
 ENTRYPOINT ["dumb-init", "--single-child", "--", "/usr/local/bin/dsh-start"]

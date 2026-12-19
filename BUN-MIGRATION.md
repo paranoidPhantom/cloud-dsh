@@ -5,7 +5,7 @@ Goal: lower startup time and idle RAM for DSH under Bun while keeping stock DSH 
 ## Main gains
 
 1. **Compile all startup plugins into one AOT executable.** Bun's compiler only covers modules
-   reachable at build time. Probe a real stock DSH boot to find every dynamically imported plugin,
+   reachable at build time. Probe a real DSH boot to find every dynamically imported plugin,
    add those paths as extra entry points, and build with AOT. This removes interpreter/JIT/module
    overhead for the whole plugin graph.
 2. **Replace the Node launcher with a Bun AOT binary.** The Node wrapper costs ~15 MiB of private
@@ -15,8 +15,9 @@ Goal: lower startup time and idle RAM for DSH under Bun while keeping stock DSH 
    small metadata in RAM.
 4. **Release startup garbage.** Run `Bun.gc(true)` once after boot; set
    `MIMALLOC_PURGE_DELAY=0`. Small gain, but free.
-5. **Keep the compiled set to stock plugins.** Loading extra custom browser/Chrome plugins from
-   disk either forces interpreted core packages or drags Chrome dependencies into the binary.
+5. **Compile installed profile plugins at container startup.** Keep Bun in the image. On start,
+   rebuild the AOT executable with the active profile plugins and cache it by profile fingerprint
+   in the container. Warm wakes reuse the cache; first start or plugin changes pay one compile.
 
 ## Implementation shape
 
@@ -24,12 +25,14 @@ Goal: lower startup time and idle RAM for DSH under Bun while keeping stock DSH 
 2. **Compatibility layer:** use Bun's build/plugin hooks (`Bun.plugin`) to rewrite Node-specific
    DSH internals in memory at build time and to patch runtime-loaded disk modules. Do not edit
    `node_modules` on disk.
-3. **Plugin discovery:** boot stock DSH under Bun with a small collector plugin that records every
+3. **Plugin discovery:** boot DSH under Bun with a small collector plugin that records every
    dynamic absolute import, stop when ready, then compile the core entry plus all discovered plugin
-   paths with Bun AOT and `allowCodeFromDisk` fallback.
+   paths with Bun AOT and `allowCodeFromDisk` fallback. For startup builds, boot against a temporary
+   shadow home that copies profile config and symlinks the real profile `node_modules`.
 4. **Launcher:** compile the existing wrapper (launch token capture/redaction, health, launch page,
-   proxy, child lifecycle) with Bun AOT and make it the container entrypoint. Keep child spawning
-   and signal forwarding unchanged.
+   proxy, child lifecycle) with Bun AOT and make it the container entrypoint. On Bun runtime it
+   checks the profile fingerprint, runs the startup compiler on a cache miss, and falls back to
+   Node if compiling installed plugins fails.
 5. **Memory cleanup after boot:** schedule GC, set allocator purge, and remove large caches from
    `dsh-client-modules`.
 
@@ -67,6 +70,15 @@ Goal: lower startup time and idle RAM for DSH under Bun while keeping stock DSH 
   file pages as active cache; a warm container or `anonymous` memory shows the true working set.
   Measure the same sleep/cache state on both runtimes, and don't compare Windows Working Set
   trimming with Linux cgroup memory.
+- **Profile plugins need two-anchor resolution.** Plugins in the profile `node_modules` import DSH
+  peer packages that live only in `/opt/dsh/node_modules`. Resolve local profile packages first,
+  then fall back to the installation tree. Do not call `Bun.resolveSync` recursively from an
+  `onResolve` hook without a reentrancy guard; Bun may auto-install a newer package from npm.
+- **Do not trust the probe's ready line alone.** Treat `failed to import:` on probe stderr as a
+  compile failure and fall back rather than shipping a binary with missing plugins.
+- **Installed plugins change only on restart.** HMR is disabled and an AOT binary is immutable.
+  Fingerprint the profile manifest, patches, lockfile, and `node_modules` metadata so plugin/config
+  changes rebuild on the next container start. Cache only in `/tmp` and prune old cache entries.
 - **Keep HMR off** under Bun; use restart-based plugin updates. Avoid features that assume hot
   module reload.
 - **Avoid micro-tweaks that didn't matter:** `--smol` gave no meaningful idle gain; allocator purge
