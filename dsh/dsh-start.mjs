@@ -18,9 +18,13 @@ const relayProcess = spawn('socat', [
   `TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr,fork`, 'TCP:127.0.0.1:3081',
 ], { stdio: ['ignore', 'ignore', 'inherit'] });
 const dshStartedAt = performance.now();
-const child = spawn('dsh', [
-  'web', ...process.argv.slice(2), '--patch', '/usr/local/lib/activity.patch.yml',
-  '--patch', '/opt/dsh/browser.patch.yml', '--no-open', '--port', '3081',
+const useBun = process.env.DSH_RUNTIME === 'bun';
+const patches = useBun
+  ? ['--patch', '/usr/local/lib/bun.patch.yml']
+  : ['--patch', '/usr/local/lib/activity.patch.yml', '--patch', '/opt/dsh/browser.patch.yml'];
+const child = spawn(useBun ? '/usr/local/bin/dsh-aot' : 'dsh', [
+  'web', ...process.argv.slice(2), ...patches,
+  '--no-open', '--port', '3081',
   '--trusted-host', `localhost:${port}`, '--trusted-host', `127.0.0.1:${port}`,
   '--trusted-host', publicUrl.host, '--public-url', publicUrl.origin,
 ], {
