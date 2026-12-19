@@ -2,11 +2,11 @@ import { watch } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import {
-  claimIdle, composeContainer, connect, createNetwork, disconnect, inspect, kindLabel, managedContainers,
+  claimIdle, composeContainer, connect, createNetwork, disconnect, imageId, inspect, kindLabel, managedContainers,
   kill, managedNetworks, projectLabel, remove, removeNetwork, start, stop, userLabel,
 } from './docker.ts';
 import { activeAllowlist, allowlist, configDir, parseIds, publishRoutes, writeIfChanged } from './config.ts';
-import { createWorkspace, seed } from './workspace.ts';
+import { createWorkspace, seed, workspaceImage } from './workspace.ts';
 import { createTrace } from '../trace.mjs';
 
 const trace = createTrace('controller');
@@ -96,6 +96,16 @@ async function reconcile(): Promise<void> {
       trace('workspace.wake.start', { uid });
       const name = `${projectName}-dsh-${uid}`;
       let id = workspaces.get(uid);
+      if (id) {
+        const current = await inspect(id);
+        if (current.Image !== await imageId(workspaceImage)) {
+          trace('container.recreate.image_changed', { uid });
+          console.log(`Recreating workspace ${uid} for updated workspace image`);
+          await remove(id, true);
+          workspaces.delete(uid);
+          id = undefined;
+        }
+      }
       if (!id) {
         trace('workspace.seed.request', { uid });
         await seed(uid, hostUsers, labels(uid, 'seed'));

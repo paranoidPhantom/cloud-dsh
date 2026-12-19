@@ -11,6 +11,7 @@ type Resource = { Id: string; Labels: Record<string, string> };
 export type Network = Resource & { Name: string };
 export type Container = {
   Id: string;
+  Image: string;
   State: { Status: string; Health?: { Status: string } };
   Mounts: { Destination: string; Source: string }[];
   NetworkSettings: { Networks: Record<string, { NetworkID: string }> };
@@ -61,6 +62,10 @@ export async function composeContainer(project: string, service: string): Promis
 
 export function inspect(id: string): Promise<Container> {
   return api('GET', `/containers/${id}/json`);
+}
+
+export function imageId(name: string): Promise<string> {
+  return api<{ Id: string }>('GET', `/images/${encodeURIComponent(name)}/json`).then(image => image.Id);
 }
 
 export function managedContainers(project: string): Promise<Resource[]> {

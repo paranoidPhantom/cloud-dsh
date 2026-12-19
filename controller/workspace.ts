@@ -3,7 +3,8 @@ import { join, relative } from 'node:path';
 import { createContainer, remove, start, wait } from './docker.ts';
 import type { Network } from './docker.ts';
 
-const image = 'cloud-dsh-workspace:local';
+export const workspaceImage = 'cloud-dsh-workspace:local';
+const image = workspaceImage;
 const users = '/users';
 const template = '/template';
 
@@ -83,7 +84,7 @@ export async function createWorkspace(name: string, uid: string, network: Networ
   return createContainer(name, {
     Image: image, Labels: labels,
     Cmd: ['--patch', '/etc/cloud-dsh/cordis/cordis.patch.yml'],
-    Env: ['DSH_HOME=/dsh-home', 'DSH_PORT=3080', `DSH_PUBLIC_URL=https://${publicHost}`, `DSH_TRUSTED_HOST=${publicHost}`,
+    Env: ['DSH_HOME=/dsh-home', 'DSH_RUNTIME=bun', 'DSH_PORT=3080', `DSH_PUBLIC_URL=https://${publicHost}`, `DSH_TRUSTED_HOST=${publicHost}`,
       `CLOUD_DSH_TRACE=${process.env.CLOUD_DSH_TRACE === '1' ? '1' : '0'}`, `CLOUD_DSH_USER_ID=${uid}`],
     Healthcheck: {
       Test: ['CMD', 'curl', '--fail', '--silent', '--max-time', '2', 'http://127.0.0.1:3082/healthz'],
