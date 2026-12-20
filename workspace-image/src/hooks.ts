@@ -1,0 +1,92 @@
+// Anchors below refer to the published JavaScript, not the repository's TypeScript.
+export const version = '0.3.0-rc.4'
+export const root = '/opt/dsh/workspace-image/src'
+
+export function transform(name: string, installed: string, source: string) {
+  if (installed !== (name === '@earendil-works/pi-ai' ? '1.9.0' : version)) throw Error(`${name}: unsupported version ${installed}`)
+  function replace(from: string | RegExp, to: string) {
+    const count = typeof from === 'string' ? source.split(from).length - 1 : source.match(from)?.length
+    if (count !== 1) throw Error(`${name}: missing or ambiguous anchor ${from}`)
+    source = source.replace(from, () => to)
+  }
+  const gate = 'globalThis.cloudDsh.gate'
+  if (name === '@deepseek-ai/dsh-app-boot') {
+    source = `import { defaults, reconcileAllowed } from "${root}/profile.ts";\n` + source
+    replace('const patches = options.userLayer !== false && existsSync(patchPath)', `layers.push(...defaults(process.env.CLOUD_DSH_DEFAULTS || '/etc/cloud-dsh', path => loadOverlayPatches(binName, path)));
+\tconst patches = options.userLayer !== false && existsSync(patchPath)`)
+    replace('const { patches: previous = [], ...includeConfig } = entry.options.config;', `const { patches: previous = [], ...includeConfig } = entry.options.config;
+\t\tif (!withResolution && !reconcileAllowed(composeEntries([previous]), composeEntries([patches]))) throw Error('Plugin update pending; retry settings after restart');`)
+  } else if (name === '@deepseek-ai/dsh') {
+    source = `import { bookkeeping } from "${root}/bookkeeping.ts";\nimport { bootPatches } from "${root}/profile.ts";\nimport { composeEntries as composeCloudEntries } from "@deepseek-ai/dsh-app-boot";\n` + source
+    replace('readProfilePatches(NAME, profileContext, composed.profile)', `bootPatches(process.env.CLOUD_DSH_SNAPSHOT, () => readProfilePatches(NAME, profileContext, composed.profile), composeCloudEntries)`)
+    replace('startedBundles: composed.profile.layers.map((layer) => layer.packageName),', `startedBundles: composed.profile.layers.filter(layer => layer.packageDir !== '/opt/dsh/workspace-image').map(layer => layer.packageName),`)
+    replace('await hostCtx.plugin(PluginPackages, { resolution: composed.resolution });', `await hostCtx.plugin(PluginPackages, { resolution: composed.resolution });
+\t\t\tif (process.env.CLOUD_DSH_GENERATION) await hostCtx.plugin(bookkeeping);`)
+  } else if (name === '@deepseek-ai/dsh-plugin-manager') {
+    source = `import { deferRemoval } from "${root}/profile.ts";\n` + source
+    replace(/^\s*if \(this\.ownerContext\.get\("hmr"\).*throw new ManagementFailure\("stop-profile"\);$/gm, '')
+    replace(/^\s*if \(\[\.\.\.this\.ctx\.loader\.entries\(\)\].*throw new ManagementFailure\("bundle-in-use"\);$/gm, '')
+    replace('return bundle.installed;', `if (bundle.installed) deferRemoval(this.profile.dir, name);
+\t\t\t\t\treturn false;`)
+    replace('if (enabled) this.protectsManager(name);', 'if (enabled) { deferRemoval(this.profile.dir, name, true); this.protectsManager(name); }')
+  } else if (name === '@deepseek-ai/dsh-api-gateway') {
+    replace('this.streams.get(message.streamId)?.inbox.push(message.value, Buffer.byteLength(text, "utf8"));', `if (${gate}.closed) this.streams.get(message.streamId)?.stop(Error('Workspace is stopping'));
+\t\t\t\telse this.streams.get(message.streamId)?.inbox.push(message.value, Buffer.byteLength(text, "utf8"));`)
+    replace('const prepared = await this.prepareInvocation(request, control);', `const prepared = await this.prepareInvocation(request, control);
+\t\tif (${gate}.closed) { await prepared.invocation.close(); throw Error('Workspace is stopping'); }`)
+    replace('async openStream(request, control) {', `async openStream(request, control) {
+\t\tif (${gate}.closed) throw Error('Workspace is stopping');`)
+    replace('async invokePrepared(prepared) {', `async invokePrepared(prepared) {
+\t\tif (${gate}.closed) { await prepared.invocation.close(); throw Error('Workspace is stopping'); }
+\t\treturn ${gate}.run(() => this.cloudInvokePrepared(prepared));
+\t}
+\tasync cloudInvokePrepared(prepared) {`)
+  } else if (name === '@deepseek-ai/dsh-schedule') {
+    replace('await this.drive();', `if (${gate}.closed) this.time.arm(Date.now() + 1000);
+\t\t\t\t\telse await ${gate}.run(() => this.drive());`)
+    replace('async deliverNow(id, source, signal) {', `async deliverNow(id, source, signal) {
+\t\treturn ${gate}.run(() => this.cloudDeliverNow(id, source, signal));
+\t}
+\tasync cloudDeliverNow(id, source, signal) {`)
+  } else if (name === '@deepseek-ai/dsh-llm-pi-ai') {
+    replace('function resolveProfiles(providers, validation = "strict") {', `function resolveProfiles(providers, validation = "strict", managed = false) {
+\tif (!managed && Object.keys(providers ?? {}).some(id => id.startsWith('cloud-dsh-'))) throw Error('Reserved managed provider namespace');`)
+    source += `
+export function cloudAdapter(ctx, get, token) {
+  let previous, resolved;
+  return new PiAiAdapter({
+    profiles() {
+      const next = get();
+      if (next !== previous) {
+        resolved = resolveProfiles(next, 'strict', true);
+        previous = next;
+      }
+      return resolved;
+    },
+    resolveApiKey: async () => token,
+    auth: { credentials: credentialStoreFrom(ctx), authContext: authContextFrom(ctx) },
+    resolveAttachments: () => ctx.get('attachments'),
+    resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(attachments, path => ctx.get('fs')?.processPathFromHostPath(path), ref),
+  });
+}
+`
+  } else if (name === '@earendil-works/pi-ai') {
+    // deepseek-harness dsh-v0.3.0-rc.4 patches/@earendil-works__pi-ai@1.9.0.patch
+    replace('let delta = "";\n                            const input = state.input;', `const geminiThoughtSignature = toolCall.extra_content?.google?.thought_signature;
+                            if (typeof geminiThoughtSignature === "string" && geminiThoughtSignature.length > 0) {
+                                block.thoughtSignature = geminiThoughtSignature;
+                            }
+                            let delta = "";
+                            const input = state.input;`)
+    replace('return {\n                        id: tc.id,\n                        type: "function",', `const geminiThoughtSignature = tc.thoughtSignature && !decodeLegacyToolCallReasoningDetail(tc.thoughtSignature)
+                        ? tc.thoughtSignature
+                        : undefined;
+                    return {
+                        id: tc.id,
+                        type: "function",`)
+    replace('arguments: JSON.stringify(tc.arguments),\n                        },', `arguments: JSON.stringify(tc.arguments),
+                        },
+                        ...(geminiThoughtSignature && { extra_content: { google: { thought_signature: geminiThoughtSignature } } }),`)
+  } else throw Error('Unexpected DSH package')
+  return source
+}

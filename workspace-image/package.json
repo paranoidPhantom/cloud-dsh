@@ -1,0 +1,6 @@
+{
+  "name": "@cloud-dsh/workspace-image",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "bun test" }
+}
