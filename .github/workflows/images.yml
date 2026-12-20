@@ -24,11 +24,21 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun test
-      - name: Build candidates from the repository root
+      - name: Build controller and LLM proxy candidates
         run: |
           docker build --platform linux/amd64 -f controller/Dockerfile -t "$IMAGE_PREFIX-controller:candidate" .
-          docker build --platform linux/amd64 -f workspace-image/Dockerfile -t "$IMAGE_PREFIX-workspace:candidate" .
           docker build --platform linux/amd64 -f llm-proxy/Dockerfile -t "$IMAGE_PREFIX-llm-proxy:candidate" .
+      - uses: docker/setup-buildx-action@v4
+      - name: Build workspace candidate
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: workspace-image/Dockerfile
+          platforms: linux/amd64
+          tags: ${{ env.IMAGE_PREFIX }}-workspace:candidate
+          load: true
+          cache-from: type=gha,scope=workspace
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'type=gha,scope=workspace' || '' }}
       - name: Sign in, boot a workspace and interact with DSH
         run: CLOUD_DSH_STACK_TEST=smoke bun test deploy/tests/stack.test.ts
       - name: Verify isolation, managed inference and live policy changes
