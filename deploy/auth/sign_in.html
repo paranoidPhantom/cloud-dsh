@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in to DeepSeek Harness</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem system-ui; }
+  body { margin: 15vh auto; max-width: 32rem; padding: 1rem; }
+  button { padding: .6rem 1rem; font: inherit; }
+</style>
+<h1>Sign in to your workspace</h1>
+<form method="get" action="{{.ProxyPrefix}}/start">
+  <input type="hidden" name="rd" value="{{.Redirect}}">
+  <button type="submit">Continue with {{.ProviderName}}</button>
+</form>
+</html>

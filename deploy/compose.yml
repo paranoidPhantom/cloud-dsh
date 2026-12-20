@@ -1,0 +1,171 @@
+services:
+  traefik:
+    image: traefik:v3
+    restart: unless-stopped
+    networks: [edge]
+    ports: ["80:80", "443:443"]
+    command:
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --providers.file.filename=/etc/traefik/routes.yml
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?set ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+    configs:
+      - source: ingress
+        target: /etc/traefik/routes.yml
+    volumes:
+      - letsencrypt:/letsencrypt
+
+  auth-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.12.0
+    restart: unless-stopped
+    networks: [edge, transit]
+    command: [--alpha-config=/etc/auth.yml, --custom-templates-dir=/templates]
+    configs:
+      - source: auth
+        target: /etc/auth.yml
+    secrets: [telegram_client_secret]
+    environment:
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_REQUEST_LOGGING: "false"
+      OAUTH2_PROXY_REDIRECT_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}/oauth2/callback
+      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?set COOKIE_SECRET}
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE: /config/allowed_ids
+    volumes:
+      - ./auth:/templates:ro
+      - ./config:/config:ro
+      - {type: tmpfs, target: /config/controller, read_only: true}
+      - {type: tmpfs, target: /config/llm-proxy, read_only: true}
+    depends_on:
+      controller:
+        condition: service_healthy
+
+  workspace-router:
+    image: traefik:v3
+    restart: unless-stopped
+    networks:
+      transit:
+        ipv4_address: ${TRANSIT_PREFIX:-172.30.240}.2
+    command:
+      - --entrypoints.workspaces.address=${TRANSIT_PREFIX:-172.30.240}.2:8081
+      - --providers.file.directory=/routes
+      - --providers.file.watch=true
+    volumes:
+      - ./routes:/routes:ro
+
+  controller:
+    image: ghcr.io/paranoidphantom/cloud-dsh-controller:${IMAGE_TAG:?set IMAGE_TAG}
+    platform: linux/amd64
+    restart: unless-stopped
+    networks: [transit]
+    depends_on: [workspace-router]
+    environment:
+      PROJECT_NAME: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME}
+      DSH_PUBLIC_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+      IDENTITY_HEADER: ${IDENTITY_HEADER:-X-Forwarded-Email}
+      WORKSPACE_IMAGE: ghcr.io/paranoidphantom/cloud-dsh-workspace:${IMAGE_TAG:?set IMAGE_TAG}
+      REGISTRY_PATH: /config/allowed_ids
+      KEY_PATH: /secrets/workspace.key
+      L2_URL: http://workspace-router:8081
+      LLM_PROXY_SERVICE: ${COMPOSE_PROFILES:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./config:/config:ro
+      - ./users:/users
+      - ./runtime:/runtime
+      - ./state:/state
+      - ./secrets:/secrets
+      - ./routes:/routes
+      - {type: tmpfs, target: /config/llm-proxy, read_only: true}
+    healthcheck: &health
+      test: [CMD, bun, -e, "if (!(await fetch('http://127.0.0.1:8080/healthz')).ok) process.exit(1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+  llm-proxy:
+    profiles: [llm-proxy]
+    image: ghcr.io/paranoidphantom/cloud-dsh-llm-proxy:${IMAGE_TAG:?set IMAGE_TAG}
+    platform: linux/amd64
+    restart: unless-stopped
+    networks: [inference]
+    depends_on:
+      controller:
+        condition: service_healthy
+    healthcheck: *health
+    env_file:
+      - path: ./llm-proxy.env
+        required: false
+    environment:
+      ALLOWED_IDS_PATH: /config/allowed_ids
+      CONFIG_DIR: /config/llm-proxy
+      KEY_PATH: /secrets/workspace.key
+    volumes:
+      - ./secrets:/secrets:ro
+      - ./config:/config:ro
+      - ./config/llm-proxy:/config/llm-proxy
+      - {type: tmpfs, target: /config/controller, read_only: true}
+
+configs:
+  ingress:
+    content: |
+      http:
+        routers:
+          dsh:
+            entryPoints: [websecure]
+            rule: 'Host(`${PUBLIC_HOST:?set PUBLIC_HOST}`)'
+            service: auth-proxy
+            tls:
+              certResolver: le
+        services:
+          auth-proxy:
+            loadBalancer:
+              servers:
+                - url: http://auth-proxy:4180
+  auth:
+    content: |
+      server:
+        bindAddress: '0.0.0.0:4180'
+      providers:
+        - id: telegram
+          provider: oidc
+          name: Telegram
+          clientID: '${TELEGRAM_CLIENT_ID:?set TELEGRAM_CLIENT_ID}'
+          clientSecretFile: /run/secrets/telegram_client_secret
+          scope: openid profile
+          code_challenge_method: S256
+          oidcConfig:
+            issuerURL: https://oauth.telegram.org
+            emailClaim: id
+            audienceClaims: [aud]
+      injectRequestHeaders:
+        - name: '${IDENTITY_HEADER:-X-Forwarded-Email}'
+          preserveRequestValue: false
+          values: [{claim: email}]
+      upstreamConfig:
+        upstreams:
+          - id: workspaces
+            path: /
+            uri: http://workspace-router:8081
+            passHostHeader: true
+            proxyWebSockets: true
+
+secrets:
+  telegram_client_secret:
+    environment: TELEGRAM_CLIENT_SECRET
+
+networks:
+  edge: {}
+  inference: {}
+  transit:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TRANSIT_PREFIX:-172.30.240}.0/24
+
+volumes:
+  letsencrypt: {}
