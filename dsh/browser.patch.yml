@@ -1,5 +1,0 @@
-- insert:
-    - id: cloud-dsh-browser-use
-      name: ./node_modules/@deepseek-ai/dsh-browser-use/lib/index.js
-    - id: cloud-dsh-browser-preview
-      name: ./browser-preview/index.mjs

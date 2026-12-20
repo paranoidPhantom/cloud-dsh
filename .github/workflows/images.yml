@@ -1,0 +1,79 @@
+name: Reference images
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_PREFIX: ghcr.io/paranoidphantom/cloud-dsh
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun test
+      - name: Build candidates from the repository root
+        run: |
+          docker build --platform linux/amd64 -f controller/Dockerfile -t "$IMAGE_PREFIX-controller:candidate" .
+          docker build --platform linux/amd64 -f workspace-image/Dockerfile -t "$IMAGE_PREFIX-workspace:candidate" .
+          docker build --platform linux/amd64 -f llm-proxy/Dockerfile -t "$IMAGE_PREFIX-llm-proxy:candidate" .
+      - name: Sign in, boot a workspace and interact with DSH
+        run: CLOUD_DSH_STACK_TEST=smoke bun test deploy/tests/stack.test.ts
+      - name: Verify isolation, managed inference and live policy changes
+        if: github.event_name != 'pull_request'
+        run: CLOUD_DSH_STACK_TEST=full bun test deploy/tests/stack.test.ts
+      - name: Save the tested images
+        if: github.event_name != 'pull_request'
+        run: |
+          docker save -o images.tar "$IMAGE_PREFIX-controller:candidate" "$IMAGE_PREFIX-workspace:candidate" "$IMAGE_PREFIX-llm-proxy:candidate"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: images
+          path: images.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' || github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    concurrency: publish-${{ github.event_name }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: images
+      - run: docker load -i images.tar
+      - name: Publish coordinated tags
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == release ]]; then
+            [[ $RELEASE_TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || exit 1
+            tags=("$RELEASE_TAG" latest)
+          else
+            tags=("sha-$GITHUB_SHA" edge)
+          fi
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "${tags[@]}"; do
+            for component in controller workspace llm-proxy; do
+              image="$IMAGE_PREFIX-$component"
+              docker tag "$image:candidate" "$image:$tag"
+              docker push "$image:$tag"
+            done
+          done

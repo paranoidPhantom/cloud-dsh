@@ -5,3 +5,6 @@ dsh-config/
 /workspace/
 /users/
 /compose.override.yaml
+/workspace-image/.smoke/
+node_modules/
+.DS_Store
