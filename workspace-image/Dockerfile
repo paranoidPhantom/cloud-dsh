@@ -12,8 +12,8 @@ RUN apt-get update \
 WORKDIR /opt/dsh
 COPY workspace-image/image/package.json ./
 RUN npm install --no-audit --no-fund
-COPY dsh/bun-compat/entry.mjs dsh/bun-compat/plugin.mjs dsh/bun-compat/node-pty.mjs dsh/bun-compat/undici.mjs /usr/local/lib/bun-compat/
-COPY dsh/bun.patch.yml /usr/local/lib/
+COPY workspace-image/bun-compat/ /usr/local/lib/bun-compat/
+COPY workspace-image/bun.patch.yml /usr/local/lib/
 COPY workspace-image/package.json workspace-image/
 COPY workspace-image/src/ workspace-image/src/
 ENV DSH_HOME=/dsh-home MIMALLOC_PURGE_DELAY=0 PATH=/opt/dsh/node_modules/.bin:$PATH

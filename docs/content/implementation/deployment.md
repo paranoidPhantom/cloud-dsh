@@ -7,7 +7,7 @@ A minimal operator setup supplies one public hostname and Telegram OIDC settings
 
 ## Prepare the reference stack
 
-Use `deploy/compose.yml`, not the prototype at the repository root. Resolve the [API paths](/api/conventions) relative to `deploy/`. Use a case-sensitive filesystem. The stack targets one Linux amd64 Docker host and [pre-pulled images](/implementation/distribution).
+Use `deploy/compose.yml`. Resolve the [API paths](/api/conventions) relative to `deploy/`. Use a case-sensitive filesystem. The stack targets one Linux amd64 Docker host and [pre-pulled images](/implementation/distribution).
 
 1. Copy `deploy/.env.example` to `deploy/.env`. Set the project name, one coordinated image tag, public host, certificate contact, Telegram client settings and a fresh cookie secret. Register `https://<PUBLIC_HOST>/oauth2/callback` with the identity provider. Keep `.env` private.
 2. Create `deploy/config/controller/` and `deploy/config/llm-proxy/`. Create `deploy/config/allowed_ids` with one admitted UID per line. Replace this file atomically inside the existing directory when changing admission. Do not mount the file individually.

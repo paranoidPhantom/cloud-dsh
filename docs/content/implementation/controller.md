@@ -5,7 +5,7 @@ description: Manage workspace containers, routes, sleep and scheduled wakes by U
 
 For an admitted user opening DSH for the first time, the controller has no preexisting container or scoped file to look up. Use the trusted UID to resolve [workspace policy](/api/controller), initialize persistent storage, and start exactly one workspace even if multiple tabs connect together.
 
-`controller/src/main.ts` is the Bun entry point. Build `controller/Dockerfile` with the repository root as context. Run `bun test controller/tests` for local Engine socket and L2 HTTP doubles. The top-level `controller/*.ts` files belong to the prototype.
+`controller/src/main.ts` is the Bun entry point. Build `controller/Dockerfile` with the repository root as context. Run `bun test controller/tests` for local Engine socket and L2 HTTP doubles.
 
 ## Reconcile by UID
 

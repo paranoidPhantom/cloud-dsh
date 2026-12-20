@@ -2,13 +2,13 @@
 
 Start with [docs/content/index.md](docs/content/index.md). It indexes the target behavior, the design behind it, and verification gates. Read only the pages relevant to the task. See [docs/README.md](docs/README.md) to build the documentation site.
 
-## Current phase: specification
+## Implementation and verification
 
-The root README, Compose stack, `controller/`, `dsh/`, and tests describe the **prototype**. They are evidence of existing behavior, not the requirements for the rewrite. The new specs should stand on their own. Consult old material only when needed to resolve a concrete question. Do not infer that a documented feature already works.
+The services live in `controller/`, `workspace-image/` and `llm-proxy/`. Shared code lives in `shared/`. The reference stack is `deploy/compose.yml`. Do not infer that a documented feature already works.
 
 1. Agree on the external contracts in `docs/content/api/` with the owner.
 2. Specify how the components satisfy those contracts in `docs/content/implementation/`.
-3. Review the specs, derive behavioral tests, then implement. Do not start the rewrite, change the deployment, or remove prototype files during documentation work.
+3. Review the specs, derive behavioral tests, then implement. Run `bun test` from the repository root. Verify the full stack separately on a disposable Docker host. Keep documentation-only changes separate from implementation and deployment changes.
 
 Keep unresolved choices explicit. Ask before turning them into requirements. When a decision changes, update its authoritative page and any affected examples or links.
 
@@ -25,4 +25,4 @@ Keep unresolved choices explicit. Ask before turning them into requirements. Whe
 - Target Bun and TypeScript for project code. Bun AOT is essential for workspace startup and memory. Third-party tooling can keep its required runtimes.
 - Keep the workspace image, controller and optional LLM proxy independently usable. A reference deployment connects them. The admin panel comes later and consumes the same documented interfaces as any other policy writer.
 - The controller owns Docker access. The proxy owns inference credentials and enforces access. The workspace reports presence and displays status; it does not enforce entitlements.
-- Favor removing unnecessary machinery over porting every prototype feature. See [architecture](docs/content/implementation/architecture.md) for scope and [compilation](docs/content/implementation/compilation.md) for the runtime tradeoffs.
+- Avoid unnecessary machinery. See [architecture](docs/content/implementation/architecture.md) for scope and [compilation](docs/content/implementation/compilation.md) for the runtime tradeoffs.
