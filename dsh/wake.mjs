@@ -42,13 +42,13 @@ async function checkWorkspace() {
       return;
     }
   } catch { /* The controller may still be starting. */ }
-  if (Date.now() < deadline) setTimeout(checkWorkspace, 500);
+  if (Date.now() < deadline) setTimeout(checkWorkspace, 100);
   else {
     loader.hidden = true;
     message.textContent = 'Your workspace is taking longer than expected. Retry to check again.';
   }
 }
-setTimeout(checkWorkspace, 500);
+setTimeout(checkWorkspace, 100);
 `;
 
 const loaderStyle = `

@@ -22,7 +22,7 @@ await rm(socketPath, { force: true });
 let readyIds = new Set<string>();
 const wakeRequests = new Set<string>();
 const steadyPollMs = 3000;
-const wakePollMs = 500;
+const wakePollMs = 100;
 let lastIdleProbePass = -Infinity;
 
 function labels(uid: string, kind: string): Record<string, string> {
