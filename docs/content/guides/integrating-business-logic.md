@@ -31,7 +31,7 @@ vproviders:
     enabled: true
 ```
 
-Standard remains enabled by inheritance. The catalog appears in DSH without a user-specific Cordis patch. No provider secret passes through the workspace policy file.
+Standard remains enabled by inheritance. DSH [discovers both providers](/api/llm-proxy#managed-providers-in-dsh) without a Cordis patch. No provider secret passes through the workspace policy file.
 
 ## 3. Decide when to pause access
 

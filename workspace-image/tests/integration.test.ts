@@ -6,6 +6,34 @@ import { bootPatches, defaults, deferRemoval, finishRemovals, reconcileAllowed, 
 import { transform } from '../src/hooks'
 import { plugins } from '../src/core'
 
+test('Models settings shows live managed routes without a profile or editor and follows catalog changes', () => {
+  const name = '@deepseek-ai/dsh-client-ui-settings-models'
+  // The published client joins adapter-only routes with an empty settings namespace.
+  const source = `const configured=state.rows.filter(row=>row.configured);
+    return configured.map(row=>{const target=targetOf(row);return target})`
+  const patched = transform(name, '0.3.0-rc.4', source)
+  const render = new Function('state', 'targetOf', 'react', 'ModelsSection_module_css_default', patched)
+  const react = { createElement: (tag: string, props: object, ...children: unknown[]) => ({ tag, ...props, children }) }
+  const personal = { configured: true, entry: { provider: 'personal', settingsNs: 'llm-pi-ai' } }
+  const managed = { configured: false, entry: { provider: 'cloud-dsh-team', displayName: 'Team', active: true, settingsNs: '' } }
+  const other = { ...managed, entry: { ...managed.entry, provider: 'other' } }
+  const state = { rows: [personal, managed, other] }
+  const cards = () => render(state, (row: typeof personal) => `edit:${row.entry.provider}`, react, {})
+  const [editor, card] = cards()
+  expect(editor).toBe('edit:personal')
+  expect(card).toMatchObject({ tag: 'li', key: 'cloud-dsh-team' })
+  expect(JSON.stringify(card)).toContain('Team')
+  expect(JSON.stringify(card)).toContain('Managed')
+  expect(JSON.stringify(card)).not.toMatch(/button|input|edit:/)
+  managed.entry.displayName = 'Updated'
+  expect(JSON.stringify(cards())).toContain('Updated')
+  managed.entry.active = false
+  expect(cards()).toEqual(['edit:personal'])
+  state.rows = [personal]
+  expect(cards()).toEqual(['edit:personal'])
+  expect(() => transform(name, '0.3.0-rc.4', source + source)).toThrow(/anchor/)
+})
+
 test('Linux discovery skips unavailable platform rows and includes custom group modules without executing expressions', () => {
   const group = { name: 'custom', id: 'group', group: true, config: [
     { name: 'windows', id: 'optional', disabled: { __jsExpr: "process.platform !== 'win32'" } },

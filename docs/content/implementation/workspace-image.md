@@ -46,7 +46,9 @@ The launcher reports startup. The host counts authenticated `/api/remote.mux` co
 
 A repeated sleep request cannot revise an acknowledged wake time or revive a rejected claim. The controller must issue a fresh claim with a new ID.
 
-With `CLOUD_DSH_LLM_TOKEN`, the host requests the [managed catalog](/api/llm-proxy#workspace-requests) at startup and every ten seconds from `CLOUD_DSH_LLM_URL` (default `http://llm-proxy:8080`). A separate `PiAiAdapter` uses rc.4's profile resolver and the workspace token. It registers routes with `llm` outside the configurable provider directory. Empty or failed discovery withdraws managed routes; personal settings remain independent. The proposed `cloud-dsh-` route prefix is reserved in the settings resolver and does not change the proxy URL or model alias.
+With `CLOUD_DSH_LLM_TOKEN`, the host requests the [managed catalog](/api/llm-proxy#workspace-requests) at startup and every ten seconds from `CLOUD_DSH_LLM_URL` (default `http://llm-proxy:8080`). A separate `PiAiAdapter` uses rc.4's profile resolver and the workspace token. It registers [managed routes](/api/llm-proxy#managed-providers-in-dsh) with `llm` outside the configurable provider directory. Empty or failed discovery withdraws managed routes; personal settings remain independent.
+
+The rc.4 Settings client already joins live adapter routes with the configurable provider directory and refreshes on `llm/adapters-updated`. Its normal editor skips routes without a settings namespace. A version-checked client hook renders active `cloud-dsh-` routes without a namespace as read-only cards in that same list. It does not create profile rows or fetch a second catalog.
 
 ## Compatibility gate
 

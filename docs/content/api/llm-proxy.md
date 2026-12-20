@@ -68,6 +68,20 @@ vproviders:
 
 This does not affect personal providers. A new globally enabled vprovider would be inherited unless explicitly disabled. See [file conventions](/api/conventions) before removing overrides.
 
+## Managed providers in DSH
+
+DSH automatically discovers every vprovider enabled for the user. Each appears as a read-only **Managed** card in **Settings → Models**. Its models appear in the model picker. Users can still add and edit personal providers, but cannot edit or delete managed providers. The proxy checks access on every request, regardless of what the UI shows.
+
+Use the following names for the **Standard** example:
+
+| Where | Provider | Model |
+| --- | --- | --- |
+| Proxy policy, discovery and usage | `standard` | `fast` |
+| [DSH default model](/api/cordis) | `cloud-dsh-standard` | `fast` |
+| Settings and model picker | Standard | Fast |
+
+DSH reserves the `cloud-dsh-` prefix for managed provider routes. Only the DSH route uses `cloud-dsh-<vprovider-id>`. Keep the original ID in proxy URLs and policy files. Use the public model alias (`fast`), not the upstream model name (`example/fast`), when selecting a default.
+
 ## Define routes once
 
 | Global field | Purpose |

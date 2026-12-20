@@ -48,6 +48,23 @@ export function transform(name: string, installed: string, source: string) {
 \t\treturn ${gate}.run(() => this.cloudDeliverNow(id, source, signal));
 \t}
 \tasync cloudDeliverNow(id, source, signal) {`)
+  } else if (name === '@deepseek-ai/dsh-client-ui-settings-models') {
+    // The Settings store already refreshes adapter-only rows on llm/adapters-updated.
+    // They have no editable namespace. Render them before the native editor lookup.
+    replace('const configured=state.rows.filter(row=>row.configured);', `
+      const managed = row => row.entry.active && row.entry.settingsNs === '' && row.entry.provider.startsWith('cloud-dsh-');
+      const configured = state.rows.filter(row => row.configured || managed(row));`)
+    replace('configured.map(row=>{const target=targetOf(row);', `configured.map(row => {
+      if (managed(row)) {
+        const styles = ModelsSection_module_css_default;
+        const h = react.createElement;
+        return h('li', { key: row.entry.provider, className: styles.rowCard },
+          h('div', { className: styles.rowHead },
+            h('span', { className: styles.rowIdentity },
+              h('span', { className: styles.rowName }, row.entry.displayName),
+              h('span', { className: styles.rowTag }, 'Managed'))));
+      }
+      const target = targetOf(row);`)
   } else if (name === '@deepseek-ai/dsh-llm-pi-ai') {
     replace('function resolveProfiles(providers, validation = "strict") {', `function resolveProfiles(providers, validation = "strict", managed = false) {
 \tif (!managed && Object.keys(providers ?? {}).some(id => id.startsWith('cloud-dsh-'))) throw Error('Reserved managed provider namespace');`)
