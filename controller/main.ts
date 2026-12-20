@@ -21,6 +21,9 @@ await rm(readyFile, { force: true });
 await rm(socketPath, { force: true });
 let readyIds = new Set<string>();
 const wakeRequests = new Set<string>();
+const steadyPollMs = 3000;
+const wakePollMs = 500;
+let lastIdleProbePass = -Infinity;
 
 function labels(uid: string, kind: string): Record<string, string> {
   return { [projectLabel]: projectName, [userLabel]: uid, [kindLabel]: kind };
@@ -48,6 +51,8 @@ async function reconcile(): Promise<void> {
     .map(item => [item.Labels[userLabel], item]));
 
   // Only publish direct workspace routes for healthy containers in this snapshot.
+  const checkIdle = pollMs === steadyPollMs || reconcileStartedAt - lastIdleProbePass >= steadyPollMs;
+  if (checkIdle) lastIdleProbePass = reconcileStartedAt;
   const ready = new Map<string, string>();
   for (const uid of ids) {
     const id = workspaces.get(uid);
@@ -57,11 +62,13 @@ async function reconcile(): Promise<void> {
     trace('container.inspect', { uid, phase: 'reconcile', state: State.Status, health: State.Health?.Status });
     if (State.Status !== 'running' || State.Health?.Status !== 'healthy') continue;
     trace('container.healthy', { uid });
-    const activity = wakeRequests.has(uid) ? 'wake-requested' : await claimIdle(id).catch(() => 'probe-failed');
-    if (activity === 'idle') {
-      readyIds.delete(uid);
-      await stop(id).catch(err => console.error(`Could not stop idle workspace ${uid}:`, err));
-      continue;
+    if (checkIdle && !wakeRequests.has(uid)) {
+      const activity = await claimIdle(id).catch(() => 'probe-failed');
+      if (activity === 'idle') {
+        readyIds.delete(uid);
+        await stop(id).catch(err => console.error(`Could not stop idle workspace ${uid}:`, err));
+        continue;
+      }
     }
     ready.set(uid, `${projectName}-dsh-${uid}`);
     wakeRequests.delete(uid);
@@ -138,6 +145,17 @@ let shuttingDown = false;
 let running: Promise<void> | undefined;
 let pending = false;
 let debounce: ReturnType<typeof setTimeout> | undefined;
+let poll: ReturnType<typeof setInterval> | undefined;
+let pollMs = 0;
+
+function updatePoll(): void {
+  if (shuttingDown) return;
+  const interval = wakeRequests.size > 0 ? wakePollMs : steadyPollMs;
+  if (interval === pollMs) return;
+  clearInterval(poll);
+  pollMs = interval;
+  poll = setInterval(schedule, interval);
+}
 
 function schedule(): void {
   if (shuttingDown) return;
@@ -150,6 +168,8 @@ function schedule(): void {
         await reconcile();
       } catch (err) {
         console.error('Workspace reconciliation failed:', err);
+      } finally {
+        updatePoll();
       }
     }
   })().finally(() => { running = undefined; });
@@ -173,7 +193,7 @@ function watchAllowlist() {
 }
 
 const watcher = watchAllowlist();
-const poll = setInterval(schedule, 3000);
+updatePoll();
 const wakeServer = createServer(async (req, res) => {
   const uid = req.url?.slice(1);
   if (!uid || !/^[1-9][0-9]{0,19}$/.test(uid) || (req.method !== 'POST' && req.method !== 'GET')) {
@@ -186,6 +206,7 @@ const wakeServer = createServer(async (req, res) => {
     if (shuttingDown) return res.writeHead(503).end();
     if (req.method === 'POST') {
       wakeRequests.add(uid);
+      updatePoll();
       trace('wake.accepted', { uid });
       schedule();
     }

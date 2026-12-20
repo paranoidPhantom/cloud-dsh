@@ -88,7 +88,8 @@ export async function createWorkspace(name: string, uid: string, network: Networ
       `CLOUD_DSH_TRACE=${process.env.CLOUD_DSH_TRACE === '1' ? '1' : '0'}`, `CLOUD_DSH_USER_ID=${uid}`],
     Healthcheck: {
       Test: ['CMD', 'curl', '--fail', '--silent', '--max-time', '2', 'http://127.0.0.1:3082/healthz'],
-      Interval: 5_000_000_000, Timeout: 3_000_000_000, StartPeriod: 120_000_000_000, Retries: 3,
+      Interval: 5_000_000_000, StartInterval: 500_000_000,
+      Timeout: 3_000_000_000, StartPeriod: 120_000_000_000, Retries: 3,
     },
     HostConfig: {
       NetworkMode: network.Name,
