@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixture } from './fixture';
@@ -116,8 +116,10 @@ test.skipIf(!mode)('candidate images: authenticated cold boot, DSH events and re
     expect((await alice.get('/')).headers.getSetCookie().length).toBeGreaterThan(0);
     expect((await alice.get('/')).status).toBe(200);
     const socket = await events(alice);
-    const report = path('runtime/123/reports/presence.json');
-    await until('bookkeeping client', () => existsSync(report) && JSON.parse(readFileSync(report, 'utf8')).clients > 0);
+    await until('bookkeeping client', () => docker('exec', id, 'bun', '-e', `
+      const file = Bun.file('/run/cloud-dsh/presence.json');
+      if (await file.exists()) console.log(JSON.parse(await file.text()).clients > 0);
+    `) === 'true');
     const workspace = inspect(id);
     expect(workspace.Mounts.every((mount: any) => mount.Source.startsWith(path('users/123/')) || mount.Source.startsWith(path('runtime/123/')))).toBe(true);
     expect(workspace.Mounts.find((m: any) => m.Destination === '/etc/cloud-dsh').RW).toBe(false);
