@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Opening workspace</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem system-ui; }
+  body { margin: 15vh auto; max-width: 32rem; padding: 1rem; }
+</style>
+<h1>Opening workspace</h1>
+<p role="status">Waiting for DSH to start…</p>
+<script>
+  async function check() {
+    try {
+      const response = await fetch('/_cloud-dsh/wake', { cache: 'no-store' });
+      if (response.status === 204 || response.redirected) return location.reload();
+      if (response.status === 403) {
+        document.querySelector('p').textContent = 'Access denied.';
+        return;
+      }
+    } catch {}
+    setTimeout(check, 1000);
+  }
+  check();
+</script>
+</html>
