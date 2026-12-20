@@ -31,6 +31,7 @@ export function routes(ids: string[], ready: Map<string, string>): object {
   for (const uid of ids) {
     const identity = `Header(\`X-Forwarded-Email\`, \`${uid}\`)`;
     const root = 'Path(`/`) && Method(`GET`) && !QueryRegexp(`token`, `.*`)';
+    const routeProbe = 'Path(`/_cloud-dsh/route-ready`) && Method(`GET`)';
     routers[`wake-${uid}`] = {
       entryPoints: ['workspaces'], service: 'workspace-wake', priority: 1,
       rule: `${identity} && (${root} || Path(\`/_cloud-dsh/status\`))`,
@@ -41,7 +42,7 @@ export function routes(ids: string[], ready: Map<string, string>): object {
       const service = `dsh-${uid}${suffix}`;
       routers[service] = {
         entryPoints: ['workspaces'], service, priority: suffix ? 3 : 2,
-        rule: identity + (suffix ? ` && ${root}` : ` && !${logsPath} && !Path(\`/_cloud-dsh/status\`)`),
+        rule: identity + (suffix ? ` && ((${root}) || (${routeProbe}))` : ` && !${logsPath} && !Path(\`/_cloud-dsh/status\`)`),
       };
       services[service] = { loadBalancer: { servers: [{ url: `http://${host}:${port}` }] } };
     }

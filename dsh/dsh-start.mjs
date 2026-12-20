@@ -205,6 +205,9 @@ server = createServer((req, res) => {
     }
     return res.writeHead(ready ? 204 : 503).end();
   }
+  if (req.method === 'GET' && req.url === '/_cloud-dsh/route-ready' && req.headers.host === publicUrl.host) {
+    return res.writeHead(launchPath ? 204 : 503, { 'Cache-Control': 'no-store' }).end();
+  }
   if (req.url?.split('?')[0] !== '/') return res.writeHead(404).end();
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
   if (req.headers.host !== publicUrl.host) return res.writeHead(403).end();

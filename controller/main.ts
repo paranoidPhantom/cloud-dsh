@@ -1,9 +1,9 @@
 import { watch } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import {
   claimIdle, composeContainer, connect, createNetwork, disconnect, imageId, inspect, kindLabel, managedContainers,
-  kill, managedNetworks, projectLabel, remove, removeNetwork, start, stop, userLabel,
+  kill, managedNetworks, projectLabel, remove, removeNetwork, start, stop, userLabel, watchWorkspaceHealth,
 } from './docker.ts';
 import { activeAllowlist, allowlist, configDir, parseIds, publishRoutes, writeIfChanged } from './config.ts';
 import { createWorkspace, seed, workspaceImage } from './workspace.ts';
@@ -21,15 +21,18 @@ await rm(readyFile, { force: true });
 await rm(socketPath, { force: true });
 let readyIds = new Set<string>();
 const wakeRequests = new Set<string>();
+const readyWaiters = new Map<ServerResponse, string>();
 const steadyPollMs = 3000;
-const wakePollMs = 100;
-let lastIdleProbePass = -Infinity;
+
+function finishWaiter(res: ServerResponse, status: number): void {
+  if (readyWaiters.delete(res)) res.writeHead(status).end();
+}
 
 function labels(uid: string, kind: string): Record<string, string> {
   return { [projectLabel]: projectName, [userLabel]: uid, [kindLabel]: kind };
 }
 
-async function reconcile(): Promise<void> {
+async function reconcile(checkIdle: boolean): Promise<void> {
   const reconcileStartedAt = performance.now();
   trace('reconcile.start');
   // Validate the whole file before making changes, including updates to OAuth's copy.
@@ -51,8 +54,6 @@ async function reconcile(): Promise<void> {
     .map(item => [item.Labels[userLabel], item]));
 
   // Only publish direct workspace routes for healthy containers in this snapshot.
-  const checkIdle = pollMs === steadyPollMs || reconcileStartedAt - lastIdleProbePass >= steadyPollMs;
-  if (checkIdle) lastIdleProbePass = reconcileStartedAt;
   const ready = new Map<string, string>();
   for (const uid of ids) {
     const id = workspaces.get(uid);
@@ -76,6 +77,10 @@ async function reconcile(): Promise<void> {
   await publishRoutes(ids, ready);
   trace('routes.published', { allowedUsers: ids.length, readyUsers: ready.size });
   readyIds = new Set(ready.keys());
+  for (const [res, uid] of readyWaiters) {
+    if (!desired.has(uid)) finishWaiter(res, 404);
+    else if (readyIds.has(uid)) finishWaiter(res, 204);
+  }
   await writeIfChanged(activeAllowlist, ids.length ? `${ids.join('\n')}\n` : '');
   await writeFile(readyFile, '');
   trace('readiness.published', { readyUsers: readyIds.size });
@@ -144,32 +149,23 @@ async function reconcile(): Promise<void> {
 let shuttingDown = false;
 let running: Promise<void> | undefined;
 let pending = false;
+let idlePending = false;
 let debounce: ReturnType<typeof setTimeout> | undefined;
-let poll: ReturnType<typeof setInterval> | undefined;
-let pollMs = 0;
 
-function updatePoll(): void {
-  if (shuttingDown) return;
-  const interval = wakeRequests.size > 0 ? wakePollMs : steadyPollMs;
-  if (interval === pollMs) return;
-  clearInterval(poll);
-  pollMs = interval;
-  poll = setInterval(schedule, interval);
-}
-
-function schedule(): void {
+function schedule(checkIdle = false): void {
   if (shuttingDown) return;
   pending = true;
+  idlePending ||= checkIdle;
   if (running) return;
   running = (async () => {
     while (pending && !shuttingDown) {
       pending = false;
+      const checkIdle = idlePending;
+      idlePending = false;
       try {
-        await reconcile();
+        await reconcile(checkIdle);
       } catch (err) {
         console.error('Workspace reconciliation failed:', err);
-      } finally {
-        updatePoll();
       }
     }
   })().finally(() => { running = undefined; });
@@ -193,7 +189,12 @@ function watchAllowlist() {
 }
 
 const watcher = watchAllowlist();
-updatePoll();
+const poll = setInterval(() => schedule(true), steadyPollMs);
+const healthEvents = new AbortController();
+void watchWorkspaceHealth(projectName, () => {
+  trace('container.health_changed');
+  schedule();
+}, healthEvents.signal);
 const wakeServer = createServer(async (req, res) => {
   const uid = req.url?.slice(1);
   if (!uid || !/^[1-9][0-9]{0,19}$/.test(uid) || (req.method !== 'POST' && req.method !== 'GET')) {
@@ -206,21 +207,30 @@ const wakeServer = createServer(async (req, res) => {
     if (shuttingDown) return res.writeHead(503).end();
     if (req.method === 'POST') {
       wakeRequests.add(uid);
-      updatePoll();
       trace('wake.accepted', { uid });
       schedule();
     }
-    res.writeHead(readyIds.has(uid) ? 204 : 202).end();
+    if (readyIds.has(uid)) return res.writeHead(204).end();
+    if (req.method === 'POST') return res.writeHead(202).end();
+    if (res.destroyed) return;
+    readyWaiters.set(res, uid);
+    const timer = setTimeout(() => finishWaiter(res, 202), 20_000);
+    res.once('close', () => {
+      clearTimeout(timer);
+      readyWaiters.delete(res);
+    });
   } catch {
     res.writeHead(503).end();
   }
 });
 wakeServer.listen(socketPath);
-schedule();
+schedule(true);
 
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  healthEvents.abort();
+  for (const res of readyWaiters.keys()) finishWaiter(res, 503);
   wakeServer.close();
   watcher?.close();
   clearInterval(poll);

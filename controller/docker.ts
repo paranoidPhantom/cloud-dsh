@@ -1,4 +1,4 @@
-import { request } from 'node:http';
+import { request, type IncomingMessage } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export const projectLabel = 'cloud-dsh.project';
@@ -51,6 +51,41 @@ function api<T>(method: string, path: string, body?: object, timeout = 10_000): 
 
 function labelsFilter(label: string, value: string): string {
   return encodeURIComponent(JSON.stringify({ label: [`${label}=${value}`] }));
+}
+
+export async function watchWorkspaceHealth(project: string, onChange: () => void, signal: AbortSignal): Promise<void> {
+  const filters = encodeURIComponent(JSON.stringify({
+    type: ['container'], event: ['health_status'],
+    label: [`${projectLabel}=${project}`, `${kindLabel}=workspace`],
+  }));
+  while (!signal.aborted) {
+    try {
+      const response = await new Promise<IncomingMessage>((resolve, reject) => {
+        const req = request({ socketPath: '/var/run/docker.sock', path: `/v1.44/events?filters=${filters}`, signal }, resolve);
+        req.on('error', reject);
+        req.end();
+      });
+      if (response.statusCode !== 200) {
+        response.destroy();
+        throw new Error(`Docker event stream: HTTP ${response.statusCode}`);
+      }
+      response.setEncoding('utf8');
+      let buffer = '';
+      for await (const chunk of response) {
+        buffer += chunk;
+        const lines = buffer.split('\n');
+        buffer = lines.pop()!;
+        for (const line of lines) {
+          if (!line) continue;
+          const { Action } = JSON.parse(line);
+          if (Action === 'health_status: healthy' || Action === 'health_status: unhealthy') onChange();
+        }
+      }
+    } catch (err) {
+      if (!signal.aborted) console.error('Workspace health event stream interrupted:', err);
+    }
+    if (!signal.aborted) await delay(1000, undefined, { signal }).catch(() => {});
+  }
 }
 
 export async function composeContainer(project: string, service: string): Promise<Container> {

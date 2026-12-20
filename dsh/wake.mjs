@@ -1,4 +1,5 @@
 import { createServer, request } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tracePath, createTrace } from './trace.mjs';
 import { buttonStyle, workspacePage } from './workspace-page.mjs';
 
@@ -6,11 +7,13 @@ const publicHost = new URL(`https://${process.env.PUBLIC_HOST}`).host;
 const statusPath = '/_cloud-dsh/status';
 const trace = createTrace('wake');
 
-function controllerStatus(uid, method) {
+function controllerStatus(uid, method, disconnect) {
   const started = performance.now();
   trace('controller.request', { uid, method });
+  const timeout = AbortSignal.timeout(method === 'GET' ? 22_000 : 2000);
+  const signal = disconnect ? AbortSignal.any([timeout, disconnect]) : timeout;
   return new Promise((resolve, reject) => {
-    const req = request({ socketPath: '/wake/controller.sock', method, path: `/${uid}`, signal: AbortSignal.timeout(2000) }, res => {
+    const req = request({ socketPath: '/wake/controller.sock', method, path: `/${uid}`, signal }, res => {
       res.resume();
       trace('controller.response', {
         uid, method, statusCode: res.statusCode, durationMs: Math.round(performance.now() - started),
@@ -25,13 +28,34 @@ function controllerStatus(uid, method) {
   });
 }
 
+async function waitForRoute(uid, disconnect) {
+  const signal = AbortSignal.any([disconnect, AbortSignal.timeout(3000)]);
+  while (!signal.aborted) {
+    const status = await new Promise((resolve, reject) => {
+      const req = request({
+        hostname: '127.0.0.1', port: 8081, path: '/_cloud-dsh/route-ready', signal,
+        headers: { Host: publicHost, 'X-Forwarded-Email': uid },
+      }, res => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.end();
+    }).catch(() => 503);
+    if (status === 204) return 204;
+    await delay(100, undefined, { signal }).catch(() => {});
+  }
+  return 503;
+}
+
 const wakeScript = `
 const message = document.getElementById('wake-message');
 const loader = document.getElementById('wake-loader');
 const deadline = Date.now() + 90000;
 async function checkWorkspace() {
+  let retryDelay = 1000;
   try {
-    const response = await fetch('${statusPath}', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000) });
+    const response = await fetch('${statusPath}', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(27000) });
     if (response.status === 204) {
       location.replace('/');
       return;
@@ -41,14 +65,15 @@ async function checkWorkspace() {
       message.textContent = 'Workspace access changed. Reload to try again.';
       return;
     }
+    if (response.status === 202) retryDelay = 0;
   } catch { /* The controller may still be starting. */ }
-  if (Date.now() < deadline) setTimeout(checkWorkspace, 100);
+  if (Date.now() < deadline) setTimeout(checkWorkspace, retryDelay);
   else {
     loader.hidden = true;
     message.textContent = 'Your workspace is taking longer than expected. Retry to check again.';
   }
 }
-setTimeout(checkWorkspace, 100);
+checkWorkspace();
 `;
 
 const loaderStyle = `
@@ -73,7 +98,11 @@ createServer(async (req, res) => {
   trace('wake.request', { uid, method: req.method, path: tracePath(req.url) });
   if (req.method !== 'GET') return res.writeHead(405, { Allow: 'GET' }).end();
   if (req.url === statusPath) {
-    const status = await controllerStatus(uid, 'GET').catch(() => 503);
+    const disconnect = new AbortController();
+    res.once('close', () => disconnect.abort());
+    let status = await controllerStatus(uid, 'GET', disconnect.signal).catch(() => 503);
+    if (status === 204) status = await waitForRoute(uid, disconnect.signal);
+    if (res.destroyed) return;
     trace('wake.status.response', { uid, statusCode: status });
     return res.writeHead(status, { 'Cache-Control': 'no-store' }).end();
   }
