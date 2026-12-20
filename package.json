@@ -1,0 +1,8 @@
+{
+  "name": "cloud-dsh",
+  "private": true,
+  "workspaces": ["controller", "llm-proxy", "workspace-image"],
+  "scripts": {
+    "test": "bun test"
+  }
+}
