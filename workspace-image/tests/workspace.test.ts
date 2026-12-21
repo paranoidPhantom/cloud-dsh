@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Admission, blockers, sleepClaim } from '../src/presence'
 import { discover, managedAdapters } from '../src/models'
 import { composition, compatible, Replacements, firstHome, removeAbandonedBuilds } from '../src/core'
 import { launchLine, proxy } from '../src/launcher-http'
+import { buildKey, covers, prune, cachedBuilds, touch } from '../src/cache'
 
 const idle = { clients: 0, blockers: [], nextExecutionAt: 150 }
 const claim = { generation: 'g', id: 'a', phase: 'request' as const, expiresAt: 110 }
@@ -68,11 +69,14 @@ test('restart approval is single-use and bound to a staged build, including reco
   const changes = new Replacements('initial')
   const first = changes.request('next')!
   changes.stage(first, '/one')
-  expect(changes.approved('/one')).toBe(true)
+  const approval = changes.approval
+  expect(changes.approved(approval)).toBe(true)
+  expect(changes.approved('/one')).toBe(false)
   changes.request('initial')
-  expect(changes.approved('/one')).toBe(false)
-  changes.stage(changes.request('next')!, '/two')
-  expect(changes.approved('/one')).toBe(false)
+  expect(changes.approved(approval)).toBe(false)
+  changes.stage(changes.request('next')!, '/one')
+  expect(changes.approved(approval)).toBe(false)
+  expect(changes.approved(changes.approval)).toBe(true)
 })
 
 test('active shells, pending turns and unsettled jobs count even without a browser', () => {
@@ -152,33 +156,60 @@ test('plugin set, not model or status configuration, determines composition; mis
   expect(compatible({ ...cache, resources: ['/missing/client.js'] }, 'v1')).toBe(false)
 })
 
-test('late builds cannot stage, failed compile keeps serving, idle browsers allow activation', () => {
+test('late builds cannot stage, failed compile keeps serving, idle alone never approves', () => {
   const changes = new Replacements('running')
   const first = changes.request('installed')!
   const second = changes.request('disabled')!
   expect(first.signal.aborted).toBe(true)
   expect(changes.stage(first, 'obsolete')).toBe(false)
   expect(changes.stage(second, 'latest')).toBe(true)
-  expect(changes.canStart({ ...idle, blockers: ['open-terminal'] }, 100)).toBe(false)
-  expect(changes.canStart({ ...idle, clients: 1 }, 100)).toBe(true)
-  expect(changes.canStart({ ...idle, nextExecutionAt: 125 }, 100)).toBe(false)
+  expect(changes.approved(undefined)).toBe(false)
+  expect(changes.approved(changes.approval)).toBe(true)
   const third = changes.request('another')!
-  expect(changes.canStart(idle, 100)).toBe(false)
+  expect(changes.approved(undefined)).toBe(false)
   changes.fail(third)
   expect(changes.active).toBe('running')
   expect(changes.status).toBe('failed')
 })
 
-test('after interrupted replacement only the last successful build and unrelated files survive', () => {
+test('cache keys are canonical and supersets require unchanged code, including inactive entries', () => {
+  const full = { a: 'one', b: 'two' }
+  expect(buildKey('runtime', full)).toBe(buildKey('runtime', { b: 'two', a: 'one' }))
+  expect(buildKey('runtime', full)).not.toBe(buildKey('other', full))
+  expect(buildKey('runtime', full)).not.toBe(buildKey('runtime', { ...full, b: 'edited' }))
+  expect(covers(full, ['a'], full)).toBe(true)
+  expect(covers(full, ['a'], { a: 'one' })).toBe(false)
+  expect(covers(full, ['a'], { ...full, b: 'edited' })).toBe(false)
+  expect(covers(full, ['c'], full)).toBe(false)
+})
+
+test('LRU protects running and staged cores, retains three custom builds and ignores unrelated files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lru-'))
+  try {
+    const paths = [1, 2, 3, 4, 5].map(n => {
+      const path = join(dir, buildKey('runtime', { plugin: String(n) }))
+      mkdirSync(path)
+      utimesSync(path, n, n)
+      return path
+    })
+    mkdirSync(join(dir, 'stock'))
+    touch(paths[2])
+    prune(dir, [paths[0], paths[1]])
+    expect(cachedBuilds(dir)).toEqual([paths[2], paths[1], paths[0]])
+    expect(existsSync(join(dir, 'stock'))).toBe(true)
+  } finally { rmSync(dir, { recursive: true }) }
+})
+
+test('interrupted replacement cleanup preserves completed cached builds and unrelated files', () => {
   const cache = mkdtempSync(join(tmpdir(), 'cores-'))
   try {
-    const current = join(cache, 'build-current')
+    const current = join(cache, buildKey('runtime', { plugin: 'installed' }))
     const partial = join(cache, 'build-interrupted')
     mkdirSync(current)
     mkdirSync(partial)
     writeFileSync(join(current, 'core'), 'working')
     writeFileSync(join(cache, 'notes'), 'unrelated')
-    removeAbandonedBuilds(cache, current)
+    removeAbandonedBuilds(cache)
     expect(readFileSync(join(current, 'core'), 'utf8')).toBe('working')
     expect(readFileSync(join(cache, 'notes'), 'utf8')).toBe('unrelated')
     expect(existsSync(partial)).toBe(false)
@@ -226,6 +257,16 @@ test('launcher hides token-bearing diagnostics and rotates browser access on rep
       expect(await (await fetch(url, { headers: { cookie: 'session=valid' } })).text()).toBe('workspace')
     }
   } finally { server.stop(true); upstream.stop(true) }
+})
+
+test('public readiness probes never include plugin names or restart approval', async () => {
+  const server = proxy(0, 0, () => ({ token: 'secret', generation: 'g', status: 'staged', names: ['private-plugin'], key: 'approval' }))
+  try {
+    for (const path of ['status', 'route-ready']) {
+      const response = await fetch(`http://127.0.0.1:${server.port}/_cloud-dsh/${path}`)
+      expect(await response.json()).toEqual({ generation: 'g', ready: true, status: 'staged' })
+    }
+  } finally { server.stop(true) }
 })
 
 test('HTTPS browser cookies are secure behind the HTTP ingress and probes tolerate internal hosts', async () => {

@@ -11,7 +11,7 @@ Report a fresh timestamp, connected client count, active-work state and earliest
 
 The [controller](/implementation/controller) applies the [idle policy](/api/controller#what-keeps-a-workspace-awake). DSH owns the schedule, including recurrence and missed occurrences. The controller only retains the next wake time. Refresh it when tasks change and before sleep. The compiler and launcher must also signal that essential work is underway.
 
-Browser presence matters to sleep but not to [automatic core replacement](/implementation/compilation). Retain enough information about work blockers to explain a deferred restart. Publish `presence.json` atomically on changes and every five seconds. A missing, invalid or more than 15-second-old report resets the idle countdown.
+Browser presence, compilation and a [core restart](/implementation/compilation) block sleep. A finished build waiting for approval does not. Publish `presence.json` atomically on changes and every five seconds. A missing, invalid or more than 15-second-old report resets the idle countdown.
 
 ## Claim an idle workspace
 

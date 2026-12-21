@@ -2,9 +2,65 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bootPatches, defaults, deferRemoval, finishRemovals, reconcileAllowed, restorePaths } from '../src/profile'
+import { defaults, deferRemoval, finishRemovals, reconcileAllowed, restorePaths } from '../src/profile'
 import { transform } from '../src/hooks'
 import { plugins } from '../src/core'
+import { notice } from '../src/notice'
+
+test('Bun HMR requires active entries and preserves native restart reasons', () => {
+  const source = `const restartReason = compared === void 0 || unavailable ? "module-comparison" : result.restartReason;
+    return restartReason;`
+  const reconcile = new Function('compared', 'unavailable', 'result', 'requiredIds', transform('@deepseek-ai/dsh-hmr', '0.3.0-rc.4', source))
+  const row = { options: { id: 'tool' }, fiber: { state: 2 } }
+  const host = { ctx: { loader: { entries: () => [row] } } }
+  expect(reconcile.call(host, {}, true, {}, ['tool'])).toBeUndefined()
+  expect(reconcile.call(host, {}, true, { restartReason: 'package-moved' }, ['tool'])).toBe('package-moved')
+  expect(reconcile.call(host, undefined, true, {}, ['tool'])).toBe('module-comparison')
+  expect(reconcile.call(host, {}, true, {}, ['missing'])).toBe('module-comparison')
+  row.fiber.state = 1
+  expect(reconcile.call(host, {}, true, {}, ['tool'])).toBe('module-comparison')
+})
+
+test('optimization stays silent until staged, Later dismisses one operation and Restart sends its approval', async () => {
+  const later = { onclick() {} }
+  const restart = { async onclick() {} }
+  const title = { textContent: '' }
+  const card = {
+    isConnected: false,
+    setAttribute() {},
+    querySelectorAll: () => [later, restart],
+    querySelector: (tag: string) => tag === 'strong' ? title : {},
+    remove() { this.isConnected = false },
+  }
+  const document = {
+    createElement: (tag: string) => tag === 'aside' ? card : {},
+    head: { append() {} }, body: { append() { card.isConnected = true } },
+  }
+  const update = { status: 'compiling', deferred: true, key: 'first', names: ['<tool>'] }
+  const approvals: string[] = []
+  const fetch = async (path: string, init: RequestInit) => {
+    if (path === '/_cloud-dsh/restart') approvals.push(new Headers(init.headers).get('x-dsh-update')!)
+    return Response.json(path === '/_cloud-dsh/status' ? { status: update.status, generation: 'g' } : update)
+  }
+  let tick!: () => Promise<void>
+  await new Promise<void>(resolve => {
+    new Function('document', 'fetch', 'setTimeout', notice)(document, fetch, (next: typeof tick) => { tick = next; resolve() })
+  })
+  expect(card.isConnected).toBe(false)
+  update.status = 'staged'
+  await tick()
+  expect(card.isConnected).toBe(true)
+  expect(title.textContent).toContain('<tool>')
+  later.onclick()
+  await tick()
+  expect(card.isConnected).toBe(false)
+  expect(approvals).toEqual([])
+  update.key = 'second'
+  await tick()
+  expect(card.isConnected).toBe(true)
+  await restart.onclick()
+  expect(approvals).toEqual(['second'])
+})
 
 test('Models settings shows live managed routes without a profile or editor and follows catalog changes', () => {
   const name = '@deepseek-ai/dsh-client-ui-settings-models'
@@ -86,16 +142,11 @@ test('relative file plugins keep their real home identity across isolated scans'
   expect(graph('/tmp/one')[0].insert[0].name).toBe('file:///dsh-home/profiles/web/local.ts')
 })
 
-test('warm startup takes fresh settings but defers a changed plugin set to its own core', () => {
-  const root = mkdtempSync(join(tmpdir(), 'warm-'))
-  try {
-    const file = join(root, 'patches')
-    const original = [{ id: 'adapter', name: 'model', config: { model: 'old' } }]
-    writeFileSync(file, JSON.stringify(original))
-    const fresh = [{ ...original[0], config: { model: 'new' } }]
-    const compose = (layers: typeof original[]) => layers.flat()
-    expect(bootPatches(file, () => fresh, compose)).toEqual(fresh)
-    expect(bootPatches(file, () => [], compose)).toEqual(original)
-    expect(bootPatches(undefined, () => [], compose)).toEqual([])
-  } finally { rmSync(root, { recursive: true }) }
+test('stock compilation includes disabled plugin choices but still respects platform guards', () => {
+  const group = { id: 'optional', name: 'cordis:group', disabled: true, config: [
+    { id: 'child', name: 'child', disabled: true },
+    { id: 'win', name: 'win', disabled: { __jsExpr: "process.platform !== 'win32'" } },
+  ] }
+  expect(plugins([group])).toEqual([])
+  expect(plugins([group], true).map(row => row.id)).toEqual(['optional', 'child'])
 })

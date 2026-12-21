@@ -1,6 +1,7 @@
 // Anchors below refer to the published JavaScript, not the repository's TypeScript.
 export const version = '0.3.0-rc.4'
 export const root = '/opt/dsh/workspace-image/src'
+export const inspector = '@deepseek-ai/dsh-experimental-inspector-profile'
 
 export function transform(name: string, installed: string, source: string) {
   if (installed !== (name === '@earendil-works/pi-ai' ? '1.9.0' : version)) throw Error(`${name}: unsupported version ${installed}`)
@@ -17,11 +18,14 @@ export function transform(name: string, installed: string, source: string) {
     replace('const { patches: previous = [], ...includeConfig } = entry.options.config;', `const { patches: previous = [], ...includeConfig } = entry.options.config;
 \t\tif (!withResolution && !reconcileAllowed(composeEntries([previous]), composeEntries([patches]))) throw Error('Plugin update pending; retry settings after restart');`)
   } else if (name === '@deepseek-ai/dsh') {
-    source = `import { bookkeeping } from "${root}/bookkeeping.ts";\nimport { bootPatches } from "${root}/profile.ts";\nimport { composeEntries as composeCloudEntries } from "@deepseek-ai/dsh-app-boot";\n` + source
-    replace('readProfilePatches(NAME, profileContext, composed.profile)', `bootPatches(process.env.CLOUD_DSH_SNAPSHOT, () => readProfilePatches(NAME, profileContext, composed.profile), composeCloudEntries)`)
+    source = `import { bookkeeping } from "${root}/bookkeeping.ts";\n` + source
     replace('startedBundles: composed.profile.layers.map((layer) => layer.packageName),', `startedBundles: composed.profile.layers.filter(layer => layer.packageDir !== '/opt/dsh/workspace-image').map(layer => layer.packageName),`)
     replace('await hostCtx.plugin(PluginPackages, { resolution: composed.resolution });', `await hostCtx.plugin(PluginPackages, { resolution: composed.resolution });
 \t\t\tif (process.env.CLOUD_DSH_GENERATION) await hostCtx.plugin(bookkeeping);`)
+  } else if (name === '@deepseek-ai/dsh-hmr') {
+    // Bun has no Node loadCache. Recomposition still checks activation; never hide a real restart reason.
+    replace('const restartReason = compared === void 0 || unavailable ? "module-comparison" : result.restartReason;', `const active = new Set([...this.ctx.loader.entries()].filter(row => row.fiber?.state === 2).map(row => row.options.id));
+\t\t\t\tconst restartReason = result.restartReason ?? (compared === void 0 || unavailable && requiredIds.some(id => !active.has(id)) ? "module-comparison" : void 0);`)
   } else if (name === '@deepseek-ai/dsh-plugin-manager') {
     source = `import { deferRemoval } from "${root}/profile.ts";\n` + source
     replace(/^\s*if \(this\.ownerContext\.get\("hmr"\).*throw new ManagementFailure\("stop-profile"\);$/gm, '')
@@ -29,6 +33,19 @@ export function transform(name: string, installed: string, source: string) {
     replace('return bundle.installed;', `if (bundle.installed) deferRemoval(this.profile.dir, name);
 \t\t\t\t\treturn false;`)
     replace('if (enabled) this.protectsManager(name);', 'if (enabled) { deferRemoval(this.profile.dir, name, true); this.protectsManager(name); }')
+    replace('async selectBundle(name, enabled) {', `async selectBundle(name, enabled) {
+\t\t\tif (enabled && name === "${inspector}") throw Error("Experimental Inspector requires Node loader internals and is unsupported on Bun.");`)
+    // Use rc.4's install-over-existing update path. A deferred pnpm remove would otherwise block the upgrade.
+    replace('if (this.ownerContext.get("hmr") === void 0) {\n\t\t\t\tconst refusal = await approve();', 'if (process.versions.bun || this.ownerContext.get("hmr") === void 0) {\n\t\t\t\tconst refusal = await approve();')
+    replace('if (this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known))', 'if (!options?.expected && this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known))')
+    replace('if (Object.hasOwn(before, name) && this.ownerContext.get("hmr") === void 0) return;', `if (Object.hasOwn(before, name)) { result.restartReason = "module-comparison"; return; }`)
+    replace('const { warnings, pending, restartReason } = await hmr.reconcileProfile(requiredIds);', `const { warnings, pending, restartReason } = await hmr.reconcileProfile(requiredIds).catch(error => {
+\t\t\t\tconst failures = String(error).split("\\n").slice(1);
+\t\t\t\tif (!failures.length || !failures.every(line => line.includes("failed to import:") && line.includes("code that is loaded from disk can't import files that were compiled into this executable"))) throw error;
+\t\t\t\tthis.ctx.logger.warn(error);
+\t\t\t\treturn { warnings: [String(error)], pending: [], restartReason: "module-comparison" };
+\t\t\t});`)
+    replace('this.ownerContext.emit("plugin-manager/changed", { reason });', 'this.ownerContext.emit("plugin-manager/changed", { reason, pending: result.application === "restart-required" });')
   } else if (name === '@deepseek-ai/dsh-api-gateway') {
     replace('this.streams.get(message.streamId)?.inbox.push(message.value, Buffer.byteLength(text, "utf8"));', `if (${gate}.closed) this.streams.get(message.streamId)?.stop(Error('Workspace is stopping'));
 \t\t\t\telse this.streams.get(message.streamId)?.inbox.push(message.value, Buffer.byteLength(text, "utf8"));`)

@@ -19,8 +19,10 @@ The deployment defines the contents of this mapping. The example keys have no bu
 
 ## Built-in runtime notices
 
-These notices are separate from business status. When a user installs, removes, enables or disables a plugin, DSH shows that an update is compiling. The current core keeps running. If work is active when the replacement is ready, the user sees why the update is waiting.
+Enable an optional plugin in **Plugins**. Compatible changes apply immediately. If a plugin needs optimization, the workspace builds it in the background. A plugin that cannot load live may need a restart before it becomes available. Failed builds show a diagnostic without stopping the running workspace.
 
-An idle workspace restarts automatically after notifying connected browsers. **Restart now** lets the user interrupt their own work instead. The browser should reconnect after replacement. Failed updates show a diagnostic and do not replace a working core.
+Experimental Inspector is unsupported in this workspace. Enabling its bundle reports a compatibility error without changing the selection.
+
+When a replacement is ready, the owner sees the affected plugins and two actions. **Restart** interrupts current work and reconnects the browser. **Later** dismisses this notice in the current tab. The workspace never restarts automatically for an optimization, even when idle. It can sleep normally and uses a compatible optimized build on its next wake. A new plugin change invalidates the old restart offer.
 
 Bookkeeping is part of the workspace runtime. It must not appear as a user-manageable plugin, offer a disable switch, or allow uninstall through DSH. Starter plugins remain ordinary, removable user plugins.

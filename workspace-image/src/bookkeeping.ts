@@ -25,11 +25,19 @@ export const bookkeeping = {
     ctx.on('webserver/index-inject', (rows: unknown[]) => rows.push({ kind: 'script', placement: 'body', text: notice }))
     ctx.inject(['webServer'], (host: any) => {
       host.effect(() => host.webServer.register({
+        kind: 'exact', path: '/_cloud-dsh/update', auth: 'required',
+        handler(req: any, res: any, peer: any) {
+          if (peer?.principal.kind !== 'owner' || req.method !== 'GET') return res.writeHead(403).end()
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify(read(`${dir}/update`)))
+        },
+      }))
+      host.effect(() => host.webServer.register({
         kind: 'exact', path: '/_cloud-dsh/restart', auth: 'required',
         handler(req: any, res: any, peer: any) {
           if (peer?.principal.kind !== 'owner' || req.method !== 'POST' || req.headers.origin !== process.env.DSH_PUBLIC_URL) return res.writeHead(403).end()
           const update = read(`${dir}/update`)
-          if (update?.status !== 'staged' || gate.closed) return res.writeHead(409).end()
+          if (update?.status !== 'staged' || !update.key || req.headers['x-dsh-update'] !== update.key || gate.closed) return res.writeHead(409).end()
           publish(`${dir}/force`, { key: update.key })
           res.writeHead(202).end()
         },
@@ -70,7 +78,7 @@ function monitor(ctx: any) {
       if (update.status !== 'restarting') gate.restarting = false
       const ack = await sleepClaim(gate, generation, claim, now, async () => {
         const facts = await inspect()
-        if (!['ready', 'failed'].includes(read(`${dir}/update`)?.status)) facts.blockers.push('core-update')
+        if (!['ready', 'failed', 'staged'].includes(read(`${dir}/update`)?.status)) facts.blockers.push('core-update')
         return facts
       }, seconds)
       if (disposed) return
@@ -85,7 +93,7 @@ function monitor(ctx: any) {
       const fingerprint = JSON.stringify([facts, update, ready])
       if (fingerprint !== last || now - heartbeat >= 5 || gate.restarting) {
         publish(`${dir}/facts`, { ...facts, timestamp: now, generation, fenced: gate.restarting ? update.key : null, checked: Date.now() })
-        if (update.status === 'compiling' || update.status === 'staged' || update.status === 'restarting') facts.blockers.push(update.status)
+        if (update.status === 'compiling' || update.status === 'restarting') facts.blockers.push(update.status)
         publish('/run/cloud-dsh/presence.json', { ...facts, timestamp: now, generation })
         last = fingerprint
         heartbeat = now
@@ -118,7 +126,10 @@ function monitor(ctx: any) {
   ctx.effect(() => ctx.appReady.onReady(() => { ready = true; void tick() }))
   ctx.on('schedule/changed', () => { void tick() })
   ctx.on('agent/status', () => { void tick() }, { global: true })
-  ctx.on('plugin-manager/changed', () => publish(`${dir}/changed`, crypto.randomUUID()))
+  ctx.on('plugin-manager/changed', (event: any) => {
+    publish(`${dir}/pending`, !!event?.pending)
+    publish(`${dir}/changed`, crypto.randomUUID())
+  })
   ctx.inject(['jobs'], (host: any) => host.effect(() => host.jobs.events.subscribe({ owners: 'all' }, () => { void tick() })))
   const timer = setInterval(tick, 500)
   ctx.effect(() => () => { disposed = true; clearInterval(timer) })

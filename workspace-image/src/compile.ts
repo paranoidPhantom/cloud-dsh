@@ -3,7 +3,7 @@ import { bunCompatPlugin } from '/usr/local/lib/bun-compat/plugin.mjs'
 import { publish, read } from './profile'
 
 const [graph, out] = process.argv.slice(2)
-const { entries, resources, composition, patches } = read(graph)
+const { entries, resources, composition, code, names, bundles } = read(graph)
 mkdirSync(out, { recursive: true })
 process.chdir('/')
 const result = await Bun.build({
@@ -14,5 +14,4 @@ const result = await Bun.build({
 })
 if (!result.success) throw new AggregateError(result.logs)
 chmodSync(`${out}/core`, 0o755)
-publish(`${out}/manifest`, { runtime: readFileSync('/opt/dsh/runtime', 'utf8'), composition, resources })
-publish(`${out}/patches`, patches)
+publish(`${out}/manifest`, { runtime: readFileSync('/opt/dsh/runtime', 'utf8'), composition, resources, entries, code, names, bundles })

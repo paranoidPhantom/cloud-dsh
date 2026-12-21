@@ -1,8 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { accessSync, constants, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { accessSync, constants, copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
-import { compatible, digest, firstHome, idle, removeAbandonedBuilds, Replacements } from './core'
+import { compatible, digest, firstHome, removeAbandonedBuilds, Replacements } from './core'
+import { buildKey, cachedBuilds, covers, prune, touch } from './cache'
 import { root } from './hooks'
 import { finishRemovals, publish, read } from './profile'
 import { launchLine, proxy } from './launcher-http'
@@ -31,11 +32,13 @@ let core: ChildProcess | undefined
 let changes = new Replacements('')
 let waiting: string[] = ['startup']
 let current = ''
+let names: string[] = []
+let deferred = false
 let stopping = false
 const server = proxy(3080, 3081, () => ({ origin, token, generation, status: changes.status, blockers: waiting }))
 
 function update() {
-  publish(`${dir}/update`, { status: changes.status, key: changes.staged })
+  publish(`${dir}/update`, { status: changes.status, key: changes.approval, names, deferred })
 }
 
 function relay(proc: ChildProcess, launch = false) {
@@ -73,7 +76,7 @@ async function run(command: string[], signal = lifetime.signal, cwd = '/home/nod
 }
 
 function localBuild(path: unknown): path is string {
-  return typeof path === 'string' && path.startsWith(cache + '/') && /^build-[\w-]+$/.test(path.slice(cache.length + 1))
+  return typeof path === 'string' && path.startsWith(cache + '/') && /^[a-f0-9]{64}$/.test(path.slice(cache.length + 1))
 }
 
 const stock = '/opt/dsh/stock'
@@ -81,7 +84,9 @@ function usable(path: string) {
   try {
     if (path !== stock && !localBuild(path)) return false
     accessSync(`${path}/core`, constants.X_OK)
-    return existsSync(`${path}/patches`) && compatible(read(`${path}/manifest`), runtime)
+    const manifest = read(`${path}/manifest`)
+    return compatible(manifest, runtime) && buildKey(runtime, manifest.code) === manifest.composition &&
+      (path === stock || path === `${cache}/${manifest.composition}`)
   } catch { return false }
 }
 
@@ -92,9 +97,12 @@ function cached() {
   } catch { /* Disposable cache. */ }
 }
 
-function start(path: string, snapshot: boolean) {
+function start(path: string) {
   lifetime.signal.throwIfAborted()
   current = path
+  if (localBuild(path)) touch(path)
+  names = []
+  deferred = false
   activated = false
   waiting = ['startup']
   generation = crypto.randomUUID()
@@ -104,7 +112,7 @@ function start(path: string, snapshot: boolean) {
   const child = core = spawn(`${path}/core`, [
     'web', '--patch', '/usr/local/lib/bun.patch.yml', '--no-open', '--port', '3081',
     '--trusted-host', host, '--public-url', origin,
-  ], { env: { ...env, CLOUD_DSH_GENERATION: generation, CLOUD_DSH_SNAPSHOT: snapshot ? `${path}/patches` : '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  ], { env: { ...env, CLOUD_DSH_GENERATION: generation }, stdio: ['ignore', 'pipe', 'pipe'] })
   relay(child, true)
   child.once('error', () => void exit(1))
   child.once('close', () => { if (core === child) void exit(1) })
@@ -155,36 +163,70 @@ let controller: AbortController | undefined
 let pending: Promise<void> = Promise.resolve()
 let activated = false
 
+async function stillApproved(path: string) {
+  const graph = `${dir}/restart-graph`
+  try {
+    await run(['bun', '--no-install', `${root}/discover.ts`, graph], lifetime.signal, dir)
+    const plan = read(graph)
+    return revision === stamp() && lastEvent === read(`${dir}/changed`) && usable(path) &&
+      covers(read(`${path}/manifest`).code, plan.required, plan.available)
+  } catch (error) {
+    if (!stopping) console.error('Unable to verify staged core:', error)
+    return false
+  } finally { rmSync(graph, { force: true }) }
+}
+
 async function rebuild(signal: AbortSignal, stampAtStart: string) {
   const graph = `${dir}/graph-${crypto.randomUUID()}`
   let out = ''
   try {
     await run(['bun', '--no-install', `${root}/discover.ts`, graph], signal, dir)
-    if (signal.aborted || stampAtStart !== stamp()) return
-    const { composition: desired } = read(graph)
-    if (!core) {
-      if (usable(stock) && read(`${stock}/manifest`).composition === desired) start(stock, false)
-    }
-    if (read(`${profile}/.cloud-removals.json`)?.length) {
-      // A deselection may have finished before the removal request was submitted.
-      if (changes.active === desired) changes.active = ''
-    }
+    if (signal.aborted || stampAtStart !== stamp() || lastEvent !== read(`${dir}/changed`)) return
+    const plan = read(graph)
+    if (plan.composition !== buildKey(runtime, plan.code)) throw Error('Invalid build key')
+    const target = `${cache}/${plan.composition}`
+    const previous = cached()?.path
+    const candidates = [current, target, previous, stock, ...cachedBuilds(cache)]
+    const hit = candidates.find(path => path && usable(path) &&
+      covers(read(`${path}/manifest`).code, plan.required, plan.available))
+    if (!core && hit) return start(hit)
+    const active = current ? read(`${current}/manifest`) : undefined
+    const changed = plan.required.filter((path: string) => active?.code[path] !== plan.code[path])
+    names = [...new Set<string>(changed.map((path: string) => plan.names[path]))]
+    const desired = hit ? read(`${hit}/manifest`).composition : plan.composition
     const build = changes.request(desired)
     update()
     if (!build) {
       activated = false
       return
     }
-    out = mkdtempSync(`${cache}/build-`)
     try {
-      await run(['bun', '--no-install', `${root}/compile.ts`, graph, out], AbortSignal.any([signal, build.signal]), dir)
-      if (signal.aborted || stampAtStart !== stamp()) return
-      if (!changes.stage(build, out)) return
-      if (!core) start(out, false)
-      out = ''
+      if (!hit) {
+        out = mkdtempSync(`${cache}/build-`)
+        await run(['bun', '--no-install', `${root}/compile.ts`, graph, out], AbortSignal.any([signal, build.signal]), dir)
+        if (signal.aborted || stampAtStart !== stamp() || lastEvent !== read(`${dir}/changed`)) return
+        // A linked plugin can change without touching the profile or lockfile.
+        await run(['bun', '--no-install', `${root}/discover.ts`, graph], signal, dir)
+        if (signal.aborted || stampAtStart !== stamp() || lastEvent !== read(`${dir}/changed`)) return
+        if (read(graph).composition !== desired) { revision = ''; return }
+        if (target === current) throw Error('Refusing to overwrite the running core')
+        rmSync(target, { recursive: true, force: true })
+        renameSync(out, target)
+        out = ''
+      }
+      const path = hit ?? target
+      if (!usable(path)) throw Error('Invalid workspace build')
+      if (!changes.stage(build, path)) return
+      if (localBuild(path)) touch(path)
+      prune(cache, [current, path, previous])
+      if (!core) return start(path)
       update()
     } catch (error) {
       changes.fail(build)
+      if (!signal.aborted && !core && stampAtStart === stamp()) {
+        const fallback = previous && covers(read(`${previous}/manifest`).code, [], plan.available) ? previous : stock
+        if (usable(fallback)) start(fallback)
+      }
       throw error
     }
   } finally {
@@ -202,16 +244,18 @@ function checkChanges() {
   controller?.abort()
   controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, lifetime.signal])
-  const stale = changes.staged
+  names = []
+  deferred = !!read(`${dir}/pending`)
   changes.request(`scanning-${input}`)
-  if (stale && stale !== current) rmSync(stale, { recursive: true, force: true })
   update()
   pending = pending.then(async () => {
     if (signal.aborted) return
     try { await rebuild(signal, input) }
     catch (error) {
-      if (signal.aborted) return
+      if (signal.aborted || input !== stamp() || event !== read(`${dir}/changed`)) return
       console.error('Workspace build failed:', error)
+      // Discovery may fail before any custom inputs can be validated.
+      if (!core && usable(stock)) start(stock)
       changes.status = 'failed'
       update()
       if (!core) await exit(1)
@@ -227,13 +271,8 @@ async function supervise() {
   const heartbeat = setInterval(() => { if (!token) boot() }, 5000)
   await firstHome(home, policy.defaultPlugins ?? [], spec => run([`${stock}/core`, 'plugin', '--profile', 'web', 'add', spec]))
   await remove()
-  const record = cached()
-  removeAbandonedBuilds(cache, record?.path)
-  if (record) {
-    const unchanged = record.revision === stamp()
-    if (unchanged) revision = record.revision
-    start(record.path, !unchanged)
-  }
+  removeAbandonedBuilds(cache)
+  prune(cache, [cached()?.path])
   let fenceStarted = 0
   while (!stopping) {
     const commit = read(`${dir}/commit`)
@@ -244,39 +283,37 @@ async function supervise() {
     const facts = read(`${dir}/facts`)
     if (token && facts?.generation === generation && facts.timestamp >= now() - 5) {
       if (!activated && !facts.blockers.includes('startup') && !facts.blockers.includes('presence-error')) {
-        const previous = cached()?.path
-        publish(`${cache}/current`, { path: current, revision: changes.status === 'ready' ? revision : undefined })
-        if (previous !== current && localBuild(previous)) rmSync(previous, { recursive: true, force: true })
+        publish(`${cache}/current`, { path: current })
         activated = true
       }
       waiting = [...facts.blockers]
       if (facts.nextExecutionAt !== null && facts.nextExecutionAt <= now() + 30) waiting.push('imminent schedule')
       const force = changes.approved(read(`${dir}/force`)?.key)
-      if (!claim && changes.status === 'staged' && (force || changes.canStart(facts, now()))) {
+      if (!claim && changes.status === 'staged' && force) {
         changes.status = 'restarting'
         fenceStarted = Date.now()
         update()
-      } else if (changes.status === 'restarting' && changes.staged && facts.fenced === changes.staged) {
-        if (claim || (!force && !idle(facts, now()))) {
+      } else if (changes.status === 'restarting' && changes.staged && facts.fenced === changes.approval) {
+        if (claim || !force) {
           changes.status = 'staged'
           update()
-        } else if (facts.checked - fenceStarted >= 1500 && revision === stamp() && lastEvent === read(`${dir}/changed`)) {
+        } else if (facts.checked >= fenceStarted && revision === stamp() && lastEvent === read(`${dir}/changed`)) {
           const staged = changes.staged
-          if (!usable(staged)) {
-            changes.status = 'failed'
-            update()
+          if (!await stillApproved(staged)) {
+            if (stopping) return
+            revision = ''
+            checkChanges()
             continue
           }
           await stop()
           await remove()
           rmSync(`${dir}/force`, { force: true })
-          if (revision !== stamp() || !usable(staged)) {
-            rmSync(staged, { recursive: true, force: true })
-            changes = new Replacements('')
-            revision = ''
-            continue
-          }
-          start(staged, false)
+          rmSync(`${dir}/pending`, { force: true })
+          // Reuse wake discovery, including revalidation after deferred package removals.
+          current = ''
+          generation = crypto.randomUUID()
+          changes = new Replacements('')
+          revision = ''
         }
       }
     }

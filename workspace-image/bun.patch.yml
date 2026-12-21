@@ -1,3 +1,5 @@
 - id: hmr
   name: '@deepseek-ai/dsh-hmr'
-  disabled: true
+  disabled: false
+  config:
+    root: []

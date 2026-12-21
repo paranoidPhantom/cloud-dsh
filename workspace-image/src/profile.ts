@@ -32,13 +32,6 @@ export function reconcileAllowed(before: Rows, after: Rows) {
   return composition(before, '') === composition(after, '')
 }
 
-export function bootPatches<T>(snapshot: string | undefined, load: () => T, compose: (layers: T[]) => Rows): T {
-  const fresh = load()
-  if (!snapshot) return fresh
-  const saved = read(snapshot) as T
-  return reconcileAllowed(compose([saved]), compose([fresh])) ? fresh : saved
-}
-
 export function deferRemoval(dir: string, name: string, cancel = false) {
   const file = join(dir, '.cloud-removals.json')
   const names = new Set<string>(read(file) ?? [])

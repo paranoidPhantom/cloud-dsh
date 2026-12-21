@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Facts } from './presence'
 
 export async function firstHome(home: string, plugins: string[], install: (spec: string) => Promise<void>) {
   if (readdirSync(home).length) return
@@ -16,16 +15,16 @@ export function digest(input: unknown) {
 
 type Row = { id: string; name: string; disabled?: unknown; group?: boolean; config?: unknown }
 
-export function plugins(rows: Row[]): Row[] {
+export function plugins(rows: Row[], includeDisabled = false): Row[] {
   return rows.flatMap(row => {
     // Recognize rc.4's platform guards without evaluating arbitrary Cordis expressions.
     const condition = (row.disabled as { __jsExpr?: string })?.__jsExpr
-    if (row.disabled === true || (condition === "process.platform !== 'win32'" && process.platform !== 'win32') ||
+    if ((!includeDisabled && row.disabled === true) || (condition === "process.platform !== 'win32'" && process.platform !== 'win32') ||
         (condition === "process.platform !== 'darwin'" && process.platform !== 'darwin') ||
         (condition === "process.platform !== 'darwin' && process.platform !== 'win32'" && process.platform === 'linux')) return []
-    if ((row.group || row.name === 'cordis:group') && Array.isArray(row.config)) return [row, ...plugins(row.config)]
+    if ((row.group || row.name === 'cordis:group') && Array.isArray(row.config)) return [row, ...plugins(row.config, includeDisabled)]
     const nested = (row.config as { plugins?: Row[] })?.plugins
-    if (row.name === '@deepseek-ai/dsh-agent-preset' && Array.isArray(nested)) return [row, ...plugins(nested)]
+    if (row.name === '@deepseek-ai/dsh-agent-preset' && Array.isArray(nested)) return [row, ...plugins(nested, includeDisabled)]
     return [row]
   })
 }
@@ -49,15 +48,12 @@ export function removeAbandonedBuilds(cache: string, keep?: string) {
   }
 }
 
-export function idle(facts: Facts, now: number) {
-  return !facts.blockers.length && (facts.nextExecutionAt === null || facts.nextExecutionAt > now + 30)
-}
-
 type Build = { key: string; signal: AbortSignal }
 
 export class Replacements {
   status: 'ready' | 'compiling' | 'staged' | 'failed' | 'restarting' = 'ready'
   staged?: string
+  approval?: string
   private pending?: Build
   private controller?: AbortController
 
@@ -68,6 +64,7 @@ export class Replacements {
     this.controller?.abort()
     this.pending = undefined
     this.staged = undefined
+    this.approval = undefined
     if (key === this.active) {
       this.status = 'ready'
       return
@@ -80,6 +77,7 @@ export class Replacements {
   stage(build: Build, path: string) {
     if (build !== this.pending || build.signal.aborted) return false
     this.staged = path
+    this.approval = crypto.randomUUID()
     this.status = 'staged'
     return true
   }
@@ -87,14 +85,11 @@ export class Replacements {
   fail(build: Build) {
     if (build !== this.pending) return
     this.staged = undefined
+    this.approval = undefined
     this.status = 'failed'
   }
 
-  canStart(facts: Facts, now: number) {
-    return this.status === 'staged' && idle(facts, now)
-  }
-
-  approved(path: unknown) {
-    return !!this.staged && this.staged === path
+  approved(key: unknown) {
+    return !!this.approval && this.approval === key && !!this.staged
   }
 }

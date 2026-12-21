@@ -18,14 +18,14 @@ COPY workspace-image/package.json workspace-image/
 COPY workspace-image/src/ workspace-image/src/
 ENV DSH_HOME=/dsh-home MIMALLOC_PURGE_DELAY=0 PATH=/opt/dsh/node_modules/.bin:$PATH
 RUN bun workspace-image/src/image.ts \
-    && CLOUD_DSH_RUNTIME=/tmp bun --no-install workspace-image/src/discover.ts /tmp/graph \
+    && CLOUD_DSH_RUNTIME=/tmp bun --no-install workspace-image/src/discover.ts /tmp/graph --stock \
     && bun --no-install workspace-image/src/compile.ts /tmp/graph /opt/dsh/stock \
-    && chmod 644 stock/manifest stock/patches \
+    && chmod 644 stock/manifest \
     && ln -sf /opt/dsh/stock/core node_modules/.bin/dsh \
     && rm /tmp/graph
 WORKDIR /home/node
 USER node
-RUN test -r /opt/dsh/stock/manifest && test -r /opt/dsh/stock/patches \
+RUN test -r /opt/dsh/stock/manifest \
     && test "$(dsh --version)" = '0.3.0-rc.4' && pnpm --version
 EXPOSE 3080
 ENTRYPOINT ["dumb-init", "--single-child", "--", "/usr/local/bin/dsh-start"]

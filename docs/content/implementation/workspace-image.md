@@ -34,7 +34,7 @@ The launch token is exchanged for DSH's signed browser cookie through the outer 
 
 The [upstream loading order](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/user/develop/basic/publish.md) puts home and invocation patches **after** the user profile. Passing administrative defaults as final invocation patches would override the user.
 
-To implement [patch precedence](/api/cordis), the launcher snapshots the two administrative patches in a private temporary directory at startup. A hook in rc.4's `loadProfileDirectory()` adds them as synthetic layers after real bundles. `readProfilePatches()` then applies the editable profile and home layers, followed by the image's HMR-disable overlay. The native settings editor sees the same inherited layers. The launcher never copies defaults into the user's patch.
+To implement [patch precedence](/api/cordis), the launcher snapshots the two administrative patches in a private temporary directory at startup. A hook in rc.4's `loadProfileDirectory()` adds them as synthetic layers after real bundles. `readProfilePatches()` then applies the editable profile and home layers, followed by the image's HMR overlay. The native settings editor sees the same inherited layers. The launcher never copies defaults into the user's patch.
 
 On an empty home the launcher writes `.cloud-initialized` before attempting each [starter plugin](/api/controller) through the stock `plugin --profile web add` command. A failed install is logged and the next spec is attempted. Any existing home skips this step, including after removal of a starter.
 
@@ -52,7 +52,7 @@ The rc.4 Settings client already joins live adapter routes with the configurable
 
 ## Compatibility gate
 
-Pin DSH `0.3.0-rc.4`, Bun `1.5.0`, pi-ai `1.9.0`, and Chrome DevTools MCP `1.16.0`. The image applies release-checked source transforms only to the published files and fails if a version or anchor changes. The pi-ai transform carries Gemini tool-call thought signatures through replay. The built-in patch disables HMR; plugin changes use process replacement instead.
+Pin DSH `0.3.0-rc.4`, Bun `1.5.0`, pi-ai `1.9.0`, and Chrome DevTools MCP `1.16.0`. The image applies release-checked source transforms only to the published files and fails if a version or anchor changes. The pi-ai transform carries Gemini tool-call thought signatures through replay. Native `dsh-hmr` handles profile changes without Node module eviction. See [core replacement](/implementation/compilation) for the AOT boundary.
 
 Local macOS arm64 AOT checks exercised a local bundle install and removal, plugin toggles, settings persistence, terminal creation and closure, schedule reporting, sleep commit, Chrome reconnection and a mock Chat Completions turn followed by provider withdrawal. `cloud-dsh-host` was absent from plugin and bundle listings; disabling and removing it returned `unknown-plugin` and `not-removable`. The MCP probe listed Chrome DevTools tools.
 
