@@ -8,7 +8,7 @@ description: Configure persistent DeepSeek Harness workspaces and understand how
 
 cloud-dsh hosts a persistent DeepSeek Harness (DSH) workspace for each authenticated user. An operator can offer shared models, keep selected workspaces running, or connect a policy application without modifying DSH.
 
-**Draft, not a deployment manual.** These pages describe the rewrite. No admin panel is required in either the basic deployment or the examples below.
+**Draft, not a deployment manual.** These pages describe the rewrite. The reference stack includes an [admin panel](/implementation/deployment#admin-panel). The examples below also work with hand-written files.
 
 ## Configure a workspace
 

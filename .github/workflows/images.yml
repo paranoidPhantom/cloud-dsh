@@ -23,7 +23,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+        working-directory: _product
       - run: bun test
+      - name: Build admin candidate
+        run: docker build --platform linux/amd64 -t "$IMAGE_PREFIX-admin:candidate" _product
       - name: Build controller and LLM proxy candidates
         run: |
           docker build --platform linux/amd64 -f controller/Dockerfile -t "$IMAGE_PREFIX-controller:candidate" .
@@ -47,7 +51,7 @@ jobs:
       - name: Save the tested images
         if: github.event_name != 'pull_request'
         run: |
-          docker save -o images.tar "$IMAGE_PREFIX-controller:candidate" "$IMAGE_PREFIX-workspace:candidate" "$IMAGE_PREFIX-llm-proxy:candidate"
+          docker save -o images.tar "$IMAGE_PREFIX-controller:candidate" "$IMAGE_PREFIX-workspace:candidate" "$IMAGE_PREFIX-llm-proxy:candidate" "$IMAGE_PREFIX-admin:candidate"
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
@@ -81,7 +85,7 @@ jobs:
           fi
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for tag in "${tags[@]}"; do
-            for component in controller workspace llm-proxy; do
+            for component in controller workspace llm-proxy admin; do
               image="$IMAGE_PREFIX-$component"
               docker tag "$image:candidate" "$image:$tag"
               docker push "$image:$tag"

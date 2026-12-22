@@ -22,7 +22,7 @@ services:
   auth-proxy:
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.12.0
     restart: unless-stopped
-    networks: [edge, transit]
+    networks: [edge, transit, administration]
     command: [--alpha-config=/etc/auth.yml, --custom-templates-dir=/templates]
     configs:
       - source: auth
@@ -43,6 +43,18 @@ services:
     depends_on:
       controller:
         condition: service_healthy
+
+  admin:
+    image: ghcr.io/paranoidphantom/cloud-dsh-admin:${IMAGE_TAG:?set IMAGE_TAG}
+    platform: linux/amd64
+    restart: unless-stopped
+    networks: [administration]
+    environment:
+      CONFIG_DIR: /config
+      IDENTITY_HEADER: ${IDENTITY_HEADER:-X-Forwarded-Email}
+      ADMIN_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+    volumes:
+      - ./config:/config
 
   workspace-router:
     image: traefik:v3
@@ -153,6 +165,14 @@ configs:
             uri: http://workspace-router:8081
             passHostHeader: true
             proxyWebSockets: true
+          - id: admin
+            path: /admin/
+            uri: http://admin:3000
+            passHostHeader: true
+          - id: admin-root
+            path: /admin
+            uri: http://admin:3000
+            passHostHeader: true
 
 secrets:
   telegram_client_secret:
@@ -160,6 +180,8 @@ secrets:
 
 networks:
   edge: {}
+  administration:
+    internal: true
   inference: {}
   transit:
     internal: true

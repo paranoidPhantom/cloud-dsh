@@ -20,7 +20,7 @@ The controller publishes routes for L2. It handles cold starts, not normal DSH t
 - **[Controller](/implementation/controller):** reconcile containers, persistence, isolated networks, readiness, routes, scheduling and configuration. Absorb the dedicated wake service. Do not proxy hot workspace traffic.
 - **[Workspace image](/implementation/workspace-image):** provide DSH, its tools, the launcher, [AOT compiler](/implementation/compilation) and built-in [bookkeeping](/implementation/bookkeeping). Manage core replacement without restarting the container.
 - **[LLM proxy](/implementation/llm-proxy):** own the managed catalog, upstream credentials, per-request authorization, streaming and usage. Never rely on the DSH UI to enforce access.
-- **[Reference deployment](/implementation/deployment):** connect replaceable ingress and OIDC authentication to these components on one Docker host. [Distribute](/implementation/distribution) the three images independently.
+- **[Reference deployment](/implementation/deployment):** connect replaceable ingress and OIDC authentication to these components on one Docker host. Route `/admin/` to the [admin panel](/implementation/deployment#admin-panel), a separate policy writer. [Distribute](/implementation/distribution) the images independently.
 
 Use Bun and TypeScript for project code. Preserve required third-party tooling. Keep the specifications independent of product plans, payment systems and administration interfaces.
 
