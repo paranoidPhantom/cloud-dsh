@@ -44,14 +44,14 @@ test('Telegram-backed consent issues scoped tokens, rotates refresh tokens, and 
     expect(metadata.scopes_supported).toEqual(['admin:read', 'admin:users', 'admin:inference']);
     expect(metadata.client_id_metadata_document_supported).toBeUndefined();
 
-    async function register(redirectUri: string, application_type = 'web') {
+    async function register(redirectUri: string, application_type = 'web', scope?: string) {
       return request(prefix + '/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        client_name: '<Demo>', redirect_uris: [redirectUri], application_type,
+        client_name: '<Demo>', redirect_uris: [redirectUri], application_type, scope,
         grant_types: ['authorization_code', 'refresh_token'], token_endpoint_auth_method: 'none',
       }) });
     }
     expect((await register('http://non-loopback.test/callback')).status).toBe(400);
-    const registration = await register(callback);
+    const registration = await register(callback, 'web', metadata.scopes_supported.join(' '));
     expect(registration.status).toBe(201);
     const { client_id } = await registration.json();
     const verifier = randomBytes(32).toString('base64url');

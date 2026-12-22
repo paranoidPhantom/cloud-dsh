@@ -81,7 +81,7 @@ export function createOAuthServer(origin: string, database: string) {
       long: { secure: true, httpOnly: true, sameSite: 'lax', signed: true, path: authorizePath },
     },
     // This OAuth server delegates login to Telegram. Advertise only the MCP resource scopes.
-    scopes: [],
+    scopes,
     responseTypes: ['code'],
     pkce: { required: () => true },
     routes: { authorization: authorizePath, token: tokenPath, registration: registerPath, revocation: revokePath, jwks: jwksPath },
