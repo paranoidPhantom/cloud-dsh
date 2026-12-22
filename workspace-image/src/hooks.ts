@@ -65,6 +65,11 @@ export function transform(name: string, installed: string, source: string) {
 \t\treturn ${gate}.run(() => this.cloudDeliverNow(id, source, signal));
 \t}
 \tasync cloudDeliverNow(id, source, signal) {`)
+  } else if (name === '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice') {
+    // Inside the compiled core, execPath is DSH and import.meta.url points into /$bunfs/.
+    replace('process.execPath,', '"/usr/local/bin/bun",')
+    replace('worker: fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.js", import.meta.url))',
+      `worker: "/opt/dsh/node_modules/${name}/lib/worker.js"`)
   } else if (name === '@deepseek-ai/dsh-client-ui-settings-models') {
     // The Settings store already refreshes adapter-only rows on llm/adapters-updated.
     // They have no editable namespace. Render them before the native editor lookup.

@@ -7,6 +7,18 @@ import { transform } from '../src/hooks'
 import { plugins } from '../src/core'
 import { notice } from '../src/notice'
 
+test('SenseVoice preparation starts standalone Bun with the installed worker, not the compiled CLI', () => {
+  const name = '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice'
+  const source = `const paths = {
+    worker: fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.js", import.meta.url))
+  };
+  return [process.execPath, paths.worker, JSON.stringify(paths)]`
+  const patched = transform(name, '0.3.0-rc.4', source)
+  const worker = `/opt/dsh/node_modules/${name}/lib/worker.js`
+  expect(new Function(patched)()).toEqual(['/usr/local/bin/bun', worker, JSON.stringify({ worker })])
+  expect(() => transform(name, '0.3.0-rc.4', source.replace('./worker.js', './other.js'))).toThrow(/anchor/)
+})
+
 test('Bun HMR requires active entries and preserves native restart reasons', () => {
   const source = `const restartReason = compared === void 0 || unavailable ? "module-comparison" : result.restartReason;
     return restartReason;`
