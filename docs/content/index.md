@@ -20,12 +20,15 @@ cloud-dsh hosts a persistent DeepSeek Harness (DSH) workspace for each authentic
 | Offer a shared model or withdraw access | [Managed inference](/api/llm-proxy) |
 | Read a user's counters and upstream errors | [Usage](/api/usage) |
 | Show a plan or limit inside DSH | [Workspace integration](/api/workspace) |
+| Connect an MCP client to the admin panel | [Admin MCP](/api/admin-mcp) |
 
 The API pages own the external contract. Start with the [business logic example](/guides/integrating-business-logic) to see how the files work together.
 
 ## Build the platform
 
 Read [architecture](/implementation/architecture) first. Then follow the lifecycle through the [controller](/implementation/controller), [workspace image](/implementation/workspace-image), [bookkeeping](/implementation/bookkeeping) and [core replacement](/implementation/compilation). The [LLM proxy](/implementation/llm-proxy) is optional. [Deployment](/implementation/deployment) and [distribution](/implementation/distribution) cover the reference stack and private images.
+
+The optional admin panel implements the [Admin MCP transport and authorization](/implementation/admin-mcp) separately from the core services.
 
 ## Verification gates
 
