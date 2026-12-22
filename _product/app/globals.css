@@ -1,0 +1,45 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --color-background: white;
+  --color-foreground: #192336;
+  --color-muted: #f1f4f8;
+  --color-muted-foreground: #627086;
+  --color-primary: #2759d9;
+  --color-primary-foreground: white;
+  --color-secondary: #eaf0ff;
+  --color-secondary-foreground: #244daf;
+  --color-accent: #f2f5f9;
+  --color-accent-foreground: #192336;
+  --color-border: #e0e5ed;
+  --color-input: #d6dce6;
+  --color-ring: #6588eb;
+  --color-destructive: #bd3240;
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-[#f6f8fb] font-sans text-sm text-foreground antialiased; }
+  button:not(:disabled), select { cursor: pointer; }
+  h1 { @apply text-2xl font-semibold tracking-tight; }
+  h2 { @apply text-base font-semibold tracking-tight; }
+  h3 { @apply font-semibold; }
+  p { @apply text-muted-foreground; }
+  label { @apply grid min-w-0 gap-1.5 text-sm font-medium; }
+  select { @apply h-9 min-w-0 rounded-md border border-input bg-background px-2 text-sm font-normal shadow-xs focus-visible:ring-2 focus-visible:ring-ring; }
+  input[type=checkbox] { @apply size-4 accent-primary; }
+  table { @apply w-full text-left text-sm tabular-nums; }
+  th { @apply bg-muted/60 text-xs font-medium text-muted-foreground; }
+  th, td { @apply border-t px-4 py-3 whitespace-nowrap; }
+}
+
+@layer components {
+  .panel { @apply min-w-0 rounded-xl border bg-background shadow-[0_1px_3px_#17264806]; }
+  .row { @apply flex flex-wrap items-center justify-between gap-3; }
+  .title { @apply flex items-center gap-2; }
+  .title > svg { @apply size-[17px] text-muted-foreground; }
+  .hint { @apply text-xs leading-5 text-muted-foreground; }
+  .badge { @apply inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground; }
+  .enabled { @apply bg-emerald-50 text-emerald-800; }
+  .empty { @apply px-5 py-8 text-center text-sm text-muted-foreground; }
+}
