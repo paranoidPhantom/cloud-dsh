@@ -54,6 +54,8 @@ The rc.4 Settings client already joins live adapter routes with the configurable
 
 Pin DSH `0.3.0-rc.4`, Bun `1.5.0`, pi-ai `1.9.0`, and Chrome DevTools MCP `1.16.0`. The image applies release-checked source transforms only to the published files and fails if a version or anchor changes. The pi-ai transform carries Gemini tool-call thought signatures through replay. Native `dsh-hmr` handles profile changes without Node module eviction. See [core replacement](/implementation/compilation) for the AOT boundary.
 
+For Voice Input, test **Prepare** as well as enabling the bundle. SenseVoice starts its inference worker only during preparation. Launch the installed `lib/worker.js` with `/usr/local/bin/bun`: inside the AOT core, `process.execPath` would restart the DSH CLI and the worker URL would point inside `/$bunfs/`.
+
 Local macOS arm64 AOT checks exercised a local bundle install and removal, plugin toggles, settings persistence, terminal creation and closure, schedule reporting, sleep commit, Chrome reconnection and a mock Chat Completions turn followed by provider withdrawal. `cloud-dsh-host` was absent from plugin and bundle listings; disabling and removing it returned `unknown-plugin` and `not-removable`. The MCP probe listed Chrome DevTools tools.
 
 The Linux amd64 Docker image, Chrome execution on Linux, reconnect through L2 and full interactive session restoration remain unverified. The local run warned about a missing signed macOS computer-use helper. rc.4 disables that row on Linux.
