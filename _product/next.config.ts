@@ -5,6 +5,7 @@ const config: NextConfig = {
   trailingSlash: true,
   output: 'standalone',
   outputFileTracingRoot: process.cwd(),
+  serverExternalPackages: ['oidc-provider'],
   poweredByHeader: false,
   devIndicators: false,
   experimental: { authInterrupts: true },

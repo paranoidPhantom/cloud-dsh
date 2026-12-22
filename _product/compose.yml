@@ -9,12 +9,17 @@ services:
       CONFIG_DIR: /config
       IDENTITY_HEADER: ${IDENTITY_HEADER:-X-Forwarded-Email}
       ADMIN_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+      MCP_OAUTH_DATABASE: /data/oauth.sqlite
     volumes:
       - type: bind
         source: ${CONFIG_DIR:-../deploy/config}
         target: /config
         bind:
           create_host_path: false
+      - mcp-oauth:/data
+
+volumes:
+  mcp-oauth: {}
 
 networks:
   administration:

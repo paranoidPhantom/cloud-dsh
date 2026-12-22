@@ -37,10 +37,11 @@ test('the independently built panel shares only the auth proxy network and confi
     expect(admin.build.context).toBe(join(dir, '_product'));
     expect(admin.image).toBeUndefined();
     expect(admin.ports).toBeUndefined();
-    expect(admin.volumes).toHaveLength(1);
+    expect(admin.volumes).toHaveLength(2);
     expect(admin.volumes[0].target).toBe('/config');
     expect(admin.volumes[0].source).toBe(core.services['auth-proxy'].volumes.find((v: { target: string }) => v.target === '/config').source);
-    expect(admin.environment).toEqual({ CONFIG_DIR: '/config', ADMIN_ORIGIN: 'https://dsh.example.test', IDENTITY_HEADER: 'X-Verified-ID' });
+    expect(admin.volumes[1]).toMatchObject({ type: 'volume', source: 'mcp-oauth', target: '/data' });
+    expect(admin.environment).toEqual({ CONFIG_DIR: '/config', ADMIN_ORIGIN: 'https://dsh.example.test', IDENTITY_HEADER: 'X-Verified-ID', MCP_OAUTH_DATABASE: '/data/oauth.sqlite' });
     expect(Object.keys(admin.networks)).toEqual(['administration']);
     expect(product.networks.administration).toMatchObject({ name: 'private-test', external: true });
     expect(core.networks.administration).toEqual(product.networks.administration);
@@ -49,8 +50,23 @@ test('the independently built panel shares only the auth proxy network and confi
 
     const auth = Bun.YAML.parse(core.configs.auth.content) as any;
     const routes = auth.upstreamConfig.upstreams.splice(1);
-    expect(routes.map((route: { path: string; uri: string }) => [route.path, route.uri]))
+    expect(routes.slice(0, 2).map((route: { path: string; uri: string }) => [route.path, route.uri]))
       .toEqual([['/admin/', 'http://admin:3000'], ['/admin', 'http://admin:3000']]);
+    expect(routes.slice(2).map((route: { id: string; rewriteTarget: string }) => [route.id, route.rewriteTarget])).toEqual([
+      ['admin-mcp', '/admin/api/mcp/'],
+      ['admin-mcp-resource-metadata', '/admin/api/mcp/resource-metadata/'],
+      ['admin-mcp-authorization-metadata', '/admin/oauth/server-metadata/'],
+      // Compose config escapes literal dollars in its rendered output.
+      ['admin-mcp-oauth', '$$1/'],
+    ]);
+    expect(routes[2].path).toBe('^/api/mcp\\z');
+    const skip = core.services['auth-proxy'].environment.OAUTH2_PROXY_SKIP_AUTH_ROUTES.split(',').map((pattern: string) => new RegExp(pattern.replace(/\\z$/, '$')));
+    for (const path of ['/api/mcp', '/.well-known/oauth-protected-resource/api/mcp', '/.well-known/oauth-authorization-server', '/admin/oauth/token', '/admin/oauth/register']) {
+      expect(skip.some((pattern: RegExp) => pattern.test(path))).toBe(true);
+    }
+    for (const path of ['/api/mcp/', '/admin/api/', '/admin/api/mcp/connections/', '/admin/oauth/authorize', '/admin/oauth/consent/abc', '/workspace']) {
+      expect(skip.some((pattern: RegExp) => pattern.test(path))).toBe(false);
+    }
     expect(auth).toEqual(Bun.YAML.parse(base.configs.auth.content));
     expect(auth.injectRequestHeaders[0].name).toBe(admin.environment.IDENTITY_HEADER);
   } finally {

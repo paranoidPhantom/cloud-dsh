@@ -51,18 +51,22 @@ function publish(path: string, previous: string | null, value: string) {
 }
 
 export function authorize(headers: Pick<Headers, 'get'>, write = false) {
-  const dir = process.env.CONFIG_DIR;
-  if (!dir) throw new AdminError('Missing CONFIG_DIR.', 503);
   if (write && (!process.env.ADMIN_ORIGIN || headers.get('origin') !== process.env.ADMIN_ORIGIN)) {
     throw new AdminError('Invalid request origin.', 403);
   }
+  return requireAdministrator(headers.get(process.env.IDENTITY_HEADER || 'X-Forwarded-Email'));
+}
+
+export function requireAdministrator(verifiedUid: string | null) {
+  const dir = process.env.CONFIG_DIR;
+  if (!dir) throw new AdminError('Missing CONFIG_DIR.', 503);
   const registry = join(dir, 'allowed_ids');
   const raw = read(registry);
   const users = [...new Set(raw?.split(/\r?\n/).filter(line => line.trim()))];
   if (!raw || !users.length || users.some(id => !uid.safeParse(id).success)) {
     throw new AdminError('Admission registry unavailable or invalid.', 503);
   }
-  if (headers.get(process.env.IDENTITY_HEADER || 'X-Forwarded-Email') !== users[0]) {
+  if (verifiedUid !== users[0]) {
     throw new AdminError('Administrator access required.', 403);
   }
   return { dir, users, registry, raw };

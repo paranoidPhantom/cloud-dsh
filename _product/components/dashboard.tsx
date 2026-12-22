@@ -119,6 +119,7 @@ export function Dashboard({ initial }: { initial: Snapshot }) {
         <strong className="text-base tracking-tight">Cloud DSH</strong>
         <span className="hidden border-l pl-3 text-muted-foreground sm:inline">Admin</span>
         <ThemeSelect />
+        <a href="/admin/mcp/" className="font-medium hover:text-primary">MCP</a>
         <a href="/" className="flex items-center gap-1.5 font-medium hover:text-primary"><span className="sr-only min-[380px]:not-sr-only">Workspace</span> <ArrowUpRight size={15} /></a>
       </div>
     </header>
