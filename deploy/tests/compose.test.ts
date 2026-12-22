@@ -66,25 +66,10 @@ test('custom identity header is replaced with the verified Telegram claim at aut
       name: header ?? 'X-Forwarded-Email', preserveRequestValue: false, values: [{ claim: 'email' }],
     }]);
     expect(services.controller.environment.IDENTITY_HEADER).toBe(auth.injectRequestHeaders[0].name);
-    expect(services.admin.environment.IDENTITY_HEADER).toBe(auth.injectRequestHeaders[0].name);
-    expect(auth.upstreamConfig.upstreams.slice(1).map((route: any) => [route.path, route.uri]))
-      .toEqual([['/admin/', 'http://admin:3000'], ['/admin', 'http://admin:3000']]);
     expect(auth.upstreamConfig.upstreams[0]).toMatchObject({
       uri: 'http://workspace-router:8081', proxyWebSockets: true, passHostHeader: true,
     });
   }
-});
-
-test('only the auth proxy shares the admin network; the panel has config, not proxy credentials', () => {
-  const { services, networks } = render(true);
-  expect(networks.administration.internal).toBe(true);
-  expect(Object.keys(services).filter(name => 'administration' in services[name].networks).sort()).toEqual(['admin', 'auth-proxy']);
-  expect(Object.keys(services.admin.networks)).toEqual(['administration']);
-  expect(services.admin.image).toBe('ghcr.io/paranoidphantom/cloud-dsh-admin:sha-abc');
-  expect(services.admin.environment).toEqual({
-    ADMIN_ORIGIN: 'https://dsh.example.test', CONFIG_DIR: '/config', IDENTITY_HEADER: 'X-Forwarded-Email',
-  });
-  expect(services.admin.volumes.map((volume: any) => volume.target)).toEqual(['/config']);
 });
 
 test('coordinated private images and least-privilege mounts with proxy enabled', () => {

@@ -1,0 +1,22 @@
+name: cloud-dsh-product
+
+services:
+  admin:
+    build: .
+    restart: unless-stopped
+    networks: [administration]
+    environment:
+      CONFIG_DIR: /config
+      IDENTITY_HEADER: ${IDENTITY_HEADER:-X-Forwarded-Email}
+      ADMIN_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+    volumes:
+      - type: bind
+        source: ${CONFIG_DIR:-../deploy/config}
+        target: /config
+        bind:
+          create_host_path: false
+
+networks:
+  administration:
+    external: true
+    name: ${ADMIN_NETWORK:-cloud-dsh-admin}

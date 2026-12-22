@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixture } from './fixture';
 
-// Opt in only on a disposable Linux runner with the four candidate images loaded.
+// Opt in only on a disposable Linux runner with the three candidate images loaded.
 const mode = process.env.CLOUD_DSH_STACK_TEST;
 const origin = 'https://127.0.0.1:9443';
 const tls = { rejectUnauthorized: false }; // Traefik's temporary certificate on loopback.
@@ -70,7 +70,6 @@ test.skipIf(!mode)('candidate images: authenticated cold boot, DSH events and re
   };
   const stack = fixture();
   stack.services.controller.environment.DSH_PUBLIC_URL = origin;
-  stack.services.admin.environment.ADMIN_ORIGIN = origin;
   stack.services['auth-proxy'].environment.OAUTH2_PROXY_REDIRECT_URL = `${origin}/oauth2/callback`;
   writeFileSync(path('compose.yml'), JSON.stringify(stack));
   for (const dir of ['auth', 'config/controller', 'config/llm-proxy', 'users', 'runtime', 'state', 'secrets', 'routes']) {
@@ -108,18 +107,6 @@ test.skipIf(!mode)('candidate images: authenticated cold boot, DSH events and re
     });
     expect(managed('123')).toBe('');
     const alice = await login('123');
-    await until('admin panel', async () => (await alice.get('/admin/')).status === 200);
-    const registry = await (await alice.get('/admin/api/')).json();
-    expect(registry.users).toEqual(['123', '456']);
-    const saved = await fetch(`${origin}/admin/api/`, {
-      method: 'POST', tls, headers: { ...alice.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'admit', uid: '789', version: registry.version }),
-    });
-    expect(saved.status).toBe(200);
-    expect((await (await alice.get('/admin/api/')).json()).users).toEqual(['123', '456', '789']);
-    const other = await login('456');
-    expect((await other.get('/admin/api/')).status).toBe(403);
-    expect(managed('123')).toBe('');
     const pages = await Promise.all([alice.get('/'), alice.get('/')]);
     for (const page of pages) expect(await page.text()).toContain('/_cloud-dsh/wake');
     await until('cold workspace routed', async () => (await alice.get('/_cloud-dsh/wake')).status === 204, 420);
