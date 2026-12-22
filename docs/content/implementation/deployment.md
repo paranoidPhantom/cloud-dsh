@@ -10,13 +10,15 @@ A minimal operator setup supplies one public hostname and Telegram OIDC settings
 Use `deploy/compose.yml`. Resolve the [API paths](/api/conventions) relative to `deploy/`. Use a case-sensitive filesystem. The stack targets one Linux amd64 Docker host and [pre-pulled images](/implementation/distribution).
 
 1. Copy `deploy/.env.example` to `deploy/.env`. Set the project name, one coordinated image tag, public host, certificate contact, Telegram client settings and a fresh cookie secret. Register `https://<PUBLIC_HOST>/oauth2/callback` with the identity provider. Keep `.env` private.
-2. Create `deploy/config/controller/` and `deploy/config/llm-proxy/`. Create `deploy/config/allowed_ids` with one admitted UID per line. **Put the trusted administrator first.** Replace this file atomically inside the existing directory when changing admission. Do not mount the file individually.
+2. Create `deploy/config/controller/` and `deploy/config/llm-proxy/`. Create `deploy/config/allowed_ids` with one admitted UID per line. If enabling the [admin panel](#admin-panel), put the trusted administrator first. Replace this file atomically inside the existing directory when changing admission. Do not mount the file individually.
 3. For managed inference only, set `COMPOSE_PROFILES=llm-proxy` in `.env`. Supply the [catalog](/api/llm-proxy) and put referenced upstream credentials in `deploy/llm-proxy.env`, not the shared `.env`. Leave `COMPOSE_PROFILES` empty otherwise. Enabling the profile alone from the command line does not set the controller's `LLM_PROXY_SERVICE`.
 4. From `deploy/`, validate the configuration with `docker compose config --quiet`. Do not share rendered configuration containing secrets. Verify all candidate images and the [integration checks](/implementation/distribution) on a disposable host before deploying.
 
 Keep `users/`, `state/` and `secrets/` on persistent storage. Back up the deployment key privately. Mount only the key directory read-only in the proxy. The controller creates the key when managed inference is enabled. Neither service needs registry credentials to pull images.
 
 ## Admin panel
+
+The core deployment does not include the panel. To opt in, follow `_product/README.md`: build `_product/compose.yml` locally as a separate project and apply `_product/proxy.compose.yml` to the core deployment. Only the panel and the standard auth proxy share the externally managed internal network. The panel does not join transit or inference networks.
 
 Sign in as the first nonblank UID in `deploy/config/allowed_ids` and open `/admin/`. In **Users**, admit a UID, edit its [sleep policy](/api/controller) and [provider access](/api/llm-proxy), or inspect [usage](/api/usage). Revoking access can immediately interrupt work. The panel cannot revoke its own administrator. To transfer control, atomically replace the registry with the new administrator first. Never sort it automatically.
 
