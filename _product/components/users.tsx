@@ -6,8 +6,9 @@ import { Input } from './ui/input';
 import { Editor, Form, type Save } from './editor';
 
 type Props = { data: Snapshot; save: Save };
+type PeriodProps = { period: string; setPeriod: (period: string) => void };
 
-export function UserPanel({ data, select, save }: Props & { select: (id: string) => void }) {
+export function UserPanel({ data, select, save, period, setPeriod }: Props & PeriodProps & { select: (id: string) => void }) {
   const [search, setSearch] = useState('');
   const { id, users, version } = data;
   const matches = users.filter(user => user.toLowerCase().includes(search.toLowerCase()));
@@ -58,7 +59,7 @@ export function UserPanel({ data, select, save }: Props & { select: (id: string)
           <Access key={data.access?.version} data={data} save={save} />
         </section>
       </div>
-      {data.usage ? <Usage usage={data.usage} /> : <p className="panel p-5">Usage snapshot unavailable.</p>}
+      {data.usage ? <Usage usage={data.usage} period={period} setPeriod={setPeriod} /> : <p className="panel p-5">Usage snapshot unavailable.</p>}
     </section>
   </div>;
 }
@@ -107,8 +108,7 @@ function timestamp(seconds: number) {
   return new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-function Usage({ usage }: { usage: NonNullable<Snapshot['usage']> }) {
-  const [period, setPeriod] = useState('daily');
+function Usage({ usage, period, setPeriod }: PeriodProps & { usage: NonNullable<Snapshot['usage']> }) {
   const bucket = usage.periods.find(item => item.period === period)!;
   return <section className="panel overflow-hidden">
     <div className="row p-5">
