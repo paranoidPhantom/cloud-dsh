@@ -1,15 +1,16 @@
 ---
-title: Distributing the three images
-description: Verify and publish coordinated controller, workspace and proxy images.
+title: Distributing the reference images
+description: Verify and publish coordinated controller, workspace, proxy and admin images.
 ---
 
-A deployment should be able to pull one coordinated release without mounting source code. The source repository is `paranoidPhantom/cloud-dsh`. Keep the repository and all three GitHub Container Registry packages private.
+A deployment should be able to pull one coordinated release without mounting source code. The source repository is `paranoidPhantom/cloud-dsh`. Keep the repository and all four GitHub Container Registry packages private.
 
 | Component | Image |
 | --- | --- |
 | Controller | `ghcr.io/paranoidphantom/cloud-dsh-controller` |
 | Workspace image | `ghcr.io/paranoidphantom/cloud-dsh-workspace` |
 | Optional LLM proxy | `ghcr.io/paranoidphantom/cloud-dsh-llm-proxy` |
+| Admin panel | `ghcr.io/paranoidphantom/cloud-dsh-admin` |
 
 ## GitHub Actions
 
@@ -19,7 +20,7 @@ A deployment should be able to pull one coordinated release without mounting sou
 | --- | --- |
 | Pull request | Build and verify without publishing. |
 | Push to `main` | Publish `edge` and `sha-<commit>` development images. |
-| Versioned release | Publish matching version tags across all three images and update `latest`. |
+| Versioned release | Publish matching version tags across all four images and update `latest`. |
 
 Verify the image set before publishing. Include workspace boot, plugin loading and interaction checks, not just the existence of an executable. Keep package publication permission out of pull request checks. Follow [GitHub's container publishing guidance](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images) and document private registry pull access for operators.
 
