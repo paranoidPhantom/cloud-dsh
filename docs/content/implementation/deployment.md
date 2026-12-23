@@ -34,6 +34,8 @@ Keep the default sign-in and waking HTML in separate replaceable files. The auth
 
 The reference sign-in template is `deploy/auth/sign_in.html`. The [controller](/implementation/controller#deployment-settings) serves `controller/templates/waking.html`. Set `IDENTITY_HEADER` consistently for authentication and routing. L2 binds only to its address on the private transit network. Choose a free `TRANSIT_PREFIX` if the default subnet conflicts with host networks.
 
+The opt-in product overlay replaces these templates with self-contained HTML from `_product/browser-pages/dist/auth` and `dist/controller`, mounted as separate read-only directories into the auth proxy and controller. The admin service mounts `dist/admin` for MCP consent and browser errors. Build the pages in `_product/browser-pages/` using `bun install --frozen-lockfile` and `bun run build` before starting either product Compose configuration. No generated HTML is required for the core-only deployment.
+
 ## Isolation requirements
 
 - Use a separate Docker network per workspace. L2 and the optional proxy need access to those workspaces without making the trusted ingress or other users' services reachable from a workspace.
