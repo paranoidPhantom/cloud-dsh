@@ -4,6 +4,7 @@ import Provider, { errors, interactionPolicy } from 'oidc-provider';
 import { AdminError, requireAdministrator } from '../admin';
 import { authorizationMetadataPath, mcpUrls, scopes } from '../mcp/urls';
 import { openOAuthStore } from './store';
+import { browserError, consentPage } from './browser-pages';
 
 const prefix = '/admin/oauth';
 const authorizePath = `${prefix}/authorize`;
@@ -14,14 +15,8 @@ const revokePath = `${prefix}/revoke`;
 const jwksPath = `${prefix}/jwks`;
 const day = 86400;
 
-const labels = {
-  'admin:read': 'Read users, policies, usage and the inference catalog',
-  'admin:users': 'Manage admission, sleep policies and provider access',
-  'admin:inference': 'Manage upstreams, providers and models (grants control over inference credentials)',
-};
-
-function escapeHtml(text: string) {
-  return text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+function isAuthorizationPath(path: string) {
+  return path === authorizePath || path.startsWith(`${authorizePath}/`);
 }
 
 function json(res: ServerResponse, status: number, body: unknown) {
@@ -126,7 +121,17 @@ export function createOAuthServer(origin: string, database: string) {
         },
       },
     },
-    renderError(ctx) { ctx.type = 'text/plain'; ctx.body = 'OAuth authorization failed. Return to your client and try again.'; },
+    renderError(ctx) {
+      const message = 'OAuth authorization failed. Return to your client and try again.';
+      if (isAuthorizationPath(ctx.path)) {
+        const page = browserError(ctx.status, message);
+        ctx.set(page.headers);
+        ctx.body = page.html;
+      } else {
+        ctx.type = 'text/plain';
+        ctx.body = message;
+      }
+    },
   });
   provider.proxy = true;
   const handleOAuth = provider.callback();
@@ -165,19 +170,10 @@ export function createOAuthServer(origin: string, database: string) {
       const grantId = await grant.save();
       return provider.interactionFinished(req, res, { login: { accountId: uid, remember: false }, consent: { grantId } });
     }
-    const options = requested.map(item => `<label><input type="checkbox" name="scope" value="${item}"${item === 'admin:read' ? ' checked' : ''}> ${labels[item]}</label><br>`).join('');
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin',
-      'Content-Security-Policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    });
-    res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Authorize MCP client</title>
-      <h1>Authorize ${escapeHtml(client.clientName ?? 'MCP client')}</h1>
-      <p>Signed in as administrator ${escapeHtml(uid)}. The client name is self-reported.</p>
-      <p>Redirect to: <strong>${escapeHtml(new URL(redirect_uri).host)}</strong></p>
-      <form method="post"><input type="hidden" name="csrf" value="${csrf(uid, interaction.uid)}">
-      ${options}<p><button name="decision" value="approve">Authorize selected</button>
-      <button name="decision" value="full">Authorize all requested</button>
-      <button name="decision" value="deny">Deny</button></p></form></html>`);
+    const page = consentPage({ uid, clientName: client.clientName ?? 'MCP client',
+      callbackHost: new URL(redirect_uri).host, csrf: csrf(uid, interaction.uid) }, requested);
+    res.writeHead(200, page.headers);
+    res.end(page.html);
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -215,7 +211,7 @@ export function createOAuthServer(origin: string, database: string) {
     if (path.startsWith(`${consentPath}/`) && ['GET', 'POST'].includes(req.method!)) {
       return handleConsent(req, res, path, browserAdmin(req));
     }
-    if ((path === authorizePath || path.startsWith(`${authorizePath}/`)) && req.method === 'GET') {
+    if (isAuthorizationPath(path) && req.method === 'GET') {
       browserAdmin(req);
       return handleOAuth(req, res);
     }
@@ -242,7 +238,17 @@ export function createOAuthServer(origin: string, database: string) {
     handle(req, res).catch(error => {
       if (res.headersSent) { res.destroy(); return; }
       const status = error instanceof AdminError ? error.status : 503;
-      json(res, status, { error: error instanceof AdminError ? error.message : 'OAuth service unavailable.' });
+      const message = error instanceof AdminError ? error.message : 'OAuth service unavailable.';
+      const path = new URL(req.url!, origin).pathname;
+      if (isAuthorizationPath(path) || path.startsWith(`${consentPath}/`)) {
+        try {
+          const page = browserError(status, message);
+          res.writeHead(status, page.headers);
+          res.end(page.html);
+          return;
+        } catch { /* The template may be unavailable. */ }
+      }
+      json(res, status, { error: message });
     });
   });
   const cleanup = setInterval(() => store.prune(), 60_000).unref();

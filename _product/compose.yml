@@ -10,6 +10,7 @@ services:
       IDENTITY_HEADER: ${IDENTITY_HEADER:-X-Forwarded-Email}
       ADMIN_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST}
       MCP_OAUTH_DATABASE: /data/oauth.sqlite
+      ADMIN_BROWSER_TEMPLATES: /templates
     volumes:
       - type: bind
         source: ${CONFIG_DIR:-../deploy/config}
@@ -17,6 +18,12 @@ services:
         bind:
           create_host_path: false
       - mcp-oauth:/data
+      - type: bind
+        source: ./browser-pages/dist/admin
+        target: /templates
+        read_only: true
+        bind:
+          create_host_path: false
 
 volumes:
   mcp-oauth: {}

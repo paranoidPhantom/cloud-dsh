@@ -37,11 +37,24 @@ test('the independently built panel shares only the auth proxy network and confi
     expect(admin.build.context).toBe(join(dir, '_product'));
     expect(admin.image).toBeUndefined();
     expect(admin.ports).toBeUndefined();
-    expect(admin.volumes).toHaveLength(2);
+    expect(admin.volumes).toHaveLength(3);
     expect(admin.volumes[0].target).toBe('/config');
     expect(admin.volumes[0].source).toBe(core.services['auth-proxy'].volumes.find((v: { target: string }) => v.target === '/config').source);
     expect(admin.volumes[1]).toMatchObject({ type: 'volume', source: 'mcp-oauth', target: '/data' });
-    expect(admin.environment).toEqual({ CONFIG_DIR: '/config', ADMIN_ORIGIN: 'https://dsh.example.test', IDENTITY_HEADER: 'X-Verified-ID', MCP_OAUTH_DATABASE: '/data/oauth.sqlite' });
+    expect(admin.environment).toEqual({ CONFIG_DIR: '/config', ADMIN_ORIGIN: 'https://dsh.example.test', IDENTITY_HEADER: 'X-Verified-ID', MCP_OAUTH_DATABASE: '/data/oauth.sqlite', ADMIN_BROWSER_TEMPLATES: '/templates' });
+    const templateMount = (consumer: string) => ({
+      type: 'bind', source: join(dir, '_product/browser-pages/dist', consumer), target: '/templates',
+      read_only: true, bind: { create_host_path: false },
+    });
+    expect(admin.volumes[2]).toMatchObject(templateMount('admin'));
+    expect(core.services['auth-proxy'].volumes.filter((v: { target: string }) => v.target === '/templates'))
+      .toEqual([templateMount('auth')]);
+    expect(core.services.controller.volumes.find((v: { target: string }) => v.target === '/templates'))
+      .toMatchObject(templateMount('controller'));
+    expect(core.services.controller.environment.WAKE_TEMPLATE).toBe('/templates/waking.html');
+    expect(base.services.controller.environment.WAKE_TEMPLATE).toBeUndefined();
+    expect(base.services.controller.volumes.some((v: { target: string }) => v.target === '/templates')).toBe(false);
+    expect(base.services['auth-proxy'].volumes.find((v: { target: string }) => v.target === '/templates').source).toBe(join(dir, 'deploy/auth'));
     expect(Object.keys(admin.networks)).toEqual(['administration']);
     expect(product.networks.administration).toMatchObject({ name: 'private-test', external: true });
     expect(core.networks.administration).toEqual(product.networks.administration);

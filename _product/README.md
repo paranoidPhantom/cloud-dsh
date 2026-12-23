@@ -19,11 +19,12 @@ Build and operate the panel as its own Compose project on the core Docker host. 
    COMPOSE_FILE=compose.yml:../_product/proxy.compose.yml
    ```
 
-5. Build the panel locally and apply the opt-in routes to the running auth proxy:
+5. From the repository root, build the standalone browser pages, then build the panel locally and apply the opt-in routes and templates to the core stack:
 
    ```sh
+   (cd _product/browser-pages && bun install --frozen-lockfile && bun run build)
    (cd _product && docker compose up -d --build)
-   (cd deploy && docker compose up -d --no-deps auth-proxy)
+   (cd deploy && docker compose up -d --no-deps auth-proxy controller)
    ```
 
    If upgrading from the bundled panel, stop the old core `admin` container before starting the new one. Never run two policy writers against the same files.
@@ -32,6 +33,8 @@ Sign in and open `/admin/`. Check that a second admitted UID cannot open the pan
 
 ## Manage independently
 
-From `_product/`, run `docker compose up -d --build` after product changes, `docker compose logs admin` to inspect logs, or `docker compose down` to stop the product. Neither stack owns the network. While the product is stopped, the admin route is unavailable; workspace routing remains independent. To remove the integration, drop the proxy override from `deploy/.env` and recreate `auth-proxy`.
+From `_product/`, run `docker compose up -d --build` after product changes, `docker compose logs admin` to inspect logs, or `docker compose down` to stop the product. Neither stack owns the network. While the product is stopped, the admin route is unavailable; workspace routing remains independent. To remove the integration, drop the proxy override from `deploy/.env` and recreate `auth-proxy` and `controller`.
 
-For development checks, run `bun install --frozen-lockfile`, `bun test` and `bun run build` in `_product/`. Tests render both Compose projects with disposable configuration and do not start containers.
+The browser-page build writes self-contained HTML to `browser-pages/dist/auth`, `browser-pages/dist/controller` and `browser-pages/dist/admin`. Compose mounts these directories read-only into their respective consumers. Rebuild the pages after source changes and recreate the affected services. The core-only Compose project retains its original templates and does not require the browser-page build.
+
+For development checks, first build the browser pages as in step 5, then run `bun install --frozen-lockfile`, `bun test` and `bun run build` in `_product/`. Tests render both Compose projects with disposable configuration and do not start containers. Run `bun run dev` in `browser-pages/` to view the separate example-only preview on localhost; it is not served by Compose.

@@ -1,0 +1,50 @@
+@import "tailwindcss" source(none);
+@source "./pages.tsx";
+@source "./preview.tsx";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-md: calc(var(--radius) * 0.8);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #151517;
+  --foreground: oklch(0.985 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --radius: 0.625rem;
+}
+
+@layer base {
+  body { @apply bg-background font-sans text-sm leading-6 text-foreground antialiased; }
+  h1 { @apply text-2xl font-semibold tracking-tight; }
+  p, dd { @apply text-muted-foreground; }
+  a { @apply text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring; }
+  input[type="checkbox"] { @apply size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring; }
+}
+
+@layer components {
+  .button {
+    @apply inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition-colors outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50;
+  }
+
+  .button-primary {
+    @apply bg-primary text-primary-foreground hover:bg-primary/90;
+  }
+
+  .button-outline {
+    @apply border border-input bg-input/30 shadow-xs hover:bg-input/50;
+  }
+}

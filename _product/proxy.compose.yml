@@ -4,6 +4,24 @@ services:
     networks: [administration]
     environment:
       OAUTH2_PROXY_SKIP_AUTH_ROUTES: '^/api/mcp\z,^/\.well-known/oauth-protected-resource(/api/mcp)?\z,^/\.well-known/oauth-authorization-server\z,^/admin/oauth/(token|register|revoke|jwks)/?\z'
+    volumes:
+      - type: bind
+        source: ../_product/browser-pages/dist/auth
+        target: /templates
+        read_only: true
+        bind:
+          create_host_path: false
+
+  controller:
+    environment:
+      WAKE_TEMPLATE: /templates/waking.html
+    volumes:
+      - type: bind
+        source: ../_product/browser-pages/dist/controller
+        target: /templates
+        read_only: true
+        bind:
+          create_host_path: false
 
 networks:
   administration:
