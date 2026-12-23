@@ -8,11 +8,19 @@ export async function mock(request: Request) {
   const { pathname } = new URL(request.url);
   if (pathname === '/.well-known/openid-configuration') return Response.json({
     issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
-    jwks_uri: `${issuer}/keys`, id_token_signing_alg_values_supported: ['RS256'],
+    jwks_uri: `${issuer}/keys`, id_token_signing_alg_values_supported: ['RS256', 'ES256K'],
     code_challenge_methods_supported: ['S256'],
   });
   if (pathname === '/keys') return Response.json({
-    keys: [{ ...publicKey.export({ format: 'jwk' }), use: 'sig', alg: 'RS256', kid: 'test' }],
+    keys: [
+      { ...publicKey.export({ format: 'jwk' }), use: 'sig', alg: 'RS256', kid: 'test' },
+      // Telegram advertises an unsupported curve alongside its RSA signing key.
+      {
+        kty: 'EC', crv: 'secp256k1', alg: 'ES256K', use: 'sig', kid: 'test-es256k',
+        x: 'y8QfHO-XdcwxRZ_wBT1PXpl1bPpZ53rVtbgwMS-Qctk',
+        y: 'x_YkwGobDzFGDlMvCov77sFh1YDFyu_9vPOcfIInnmA',
+      },
+    ],
   });
   if (pathname === '/token') {
     const code = new URLSearchParams(await request.text()).get('code') ?? '';

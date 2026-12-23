@@ -63,7 +63,7 @@ test('custom identity header is replaced with the verified Telegram claim at aut
     const auth = Bun.YAML.parse(configs.auth.content) as any;
     expect(auth.providers[0].oidcConfig.emailClaim).toBe('id');
     expect(auth.injectRequestHeaders).toEqual([{
-      name: header ?? 'X-Forwarded-Email', preserveRequestValue: false, values: [{ claim: 'email' }],
+      name: header ?? 'X-Forwarded-Email', preserveRequestValue: false, values: [{ claimSource: { claim: 'email' } }],
     }]);
     expect(services.controller.environment.IDENTITY_HEADER).toBe(auth.injectRequestHeaders[0].name);
     expect(auth.upstreamConfig.upstreams[0]).toMatchObject({

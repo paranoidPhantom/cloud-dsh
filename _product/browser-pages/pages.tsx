@@ -34,7 +34,7 @@ function page(title: string, content: ReactNode) {
   );
 }
 
-// OAuth2 Proxy v7.12.0 renders these files with Go's html/template package.
+// OAuth2 Proxy v7.15.6 renders these files with Go's html/template package.
 const signIn = page("Sign in to your workspace", (
   <>
     <p>Use your Telegram account to open DeepSeek Harness.</p>

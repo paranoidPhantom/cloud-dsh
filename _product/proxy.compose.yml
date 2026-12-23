@@ -50,7 +50,7 @@ configs:
       injectRequestHeaders:
         - name: '${IDENTITY_HEADER:-X-Forwarded-Email}'
           preserveRequestValue: false
-          values: [{claim: email}]
+          values: [{claimSource: {claim: email}}]
       upstreamConfig:
         upstreams:
           - id: workspaces
