@@ -7,7 +7,9 @@ Open `/` in a new workspace, change a setting, save a session and return after s
 
 ## Image and process tree
 
-`workspace-image/Dockerfile` targets Linux amd64. The base is Node `24.24.0` on Debian trixie with Bun `1.5.0` and pnpm `10.34.10`. It installs Git, SSH client tools, Python, common shell utilities and stable Google Chrome. `workspace-image/image/package.json` pins DSH and its pi-ai adapter to `0.3.0-rc.4`, pi-ai to `1.9.0` and Chrome DevTools MCP to `1.16.0`.
+`workspace-image/Dockerfile` targets Linux amd64. The base is Node `24.24.0` on Debian trixie with Bun `1.5.0` and pnpm `10.34.10`. It installs Git, SSH client tools, Python, common shell utilities and stable Google Chrome. `workspace-image/image/package.json` pins DSH and its pi-ai adapter to `0.4.0-alpha.1`, pi-ai to `1.11.0` and Chrome DevTools MCP to `1.16.0`.
+
+Before upgrading an existing profile, check the upstream [release notes](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.1) and [pi-ai model catalog migration](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/docs/upgrade-guide/v0.4.0-alpha.1/pi-ai-1-11-model-catalog/guide.md) for affected plugins, model IDs and overrides.
 
 ```text
 dumb-init --single-child
@@ -38,23 +40,23 @@ docker build --platform linux/amd64 -f workspace-image/Dockerfile .
 | `.cloud-initialized`, `profiles/web/.cloud-removals.json` | First-home marker and pending [package removals](/architecture/compilation#live-changes). |
 | `sessions/`, `storages/`, `.credentials.yaml` | Default session persistence, storage domains including scheduled work, and local credentials. The browser signing grant belongs to DSH credentials. |
 
-The [pinned profile loader](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/boot/app-boot/src/profile.ts) initializes `web` when its manifest is missing. Its [template](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/util/official-bundles/src/bundles.ts) selects `@deepseek-ai/dsh-base` then `@deepseek-ai/dsh-web-app`. Initialization creates missing profile and pnpm files. An existing manifest is not an instruction to reinstall dependencies or regenerate the template. DSH can normalize recognized old shipped selections. Keep the web startup, listener, connection, token provider and client modules functional when customizing the profile.
+The [pinned profile loader](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/boot/app-boot/src/profile.ts) initializes `web` when its manifest is missing. Its [template](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/util/official-bundles/src/bundles.ts) selects `@deepseek-ai/dsh-base` then `@deepseek-ai/dsh-web-app`. Initialization creates missing profile and pnpm files. An existing manifest is not an instruction to reinstall dependencies or regenerate the template. DSH can normalize recognized old shipped selections. Keep the web startup, listener, connection, token provider and client modules functional when customizing the profile.
 
 ## Startup and shutdown
 
 1. `src/launcher.ts` derives the origin and host from `DSH_PUBLIC_URL`. It creates a temporary directory for the launcher's lifetime and copies any administrative patches there. `CLOUD_DSH_DEFAULTS` and `CLOUD_DSH_RUNTIME` point to that directory. The launcher starts the outer listener before package work.
 2. It reads `defaultPlugins`, reports startup and applies the [first-home rule](/contracts/provisioning#startup-and-return). Each attempt runs the stock `plugin --profile web add` with one spec. It finishes deferred removals while stopped, cleans interrupted builds and starts [core selection](/architecture/compilation). Helpers have separate process groups, a 180-second timeout per invocation and empty managed inference variables.
-3. For each launch it resets readiness and passes a fresh `CLOUD_DSH_GENERATION` to one child. The child runs `web --patch /usr/local/lib/bun.patch.yml --no-open --port 3081 --trusted-host <host> --public-url <origin>`. The [web bundle](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/bundle/web-app/cordis.patch.yml) obtains these values through `webStartup`. Replacing those rows' `config` can break this wiring.
+3. For each launch it resets readiness and passes a fresh `CLOUD_DSH_GENERATION` to one child. The child runs `web --patch /usr/local/lib/bun.patch.yml --no-open --port 3081 --trusted-host <host> --public-url <origin>`. The [web bundle](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/bundle/web-app/cordis.patch.yml) obtains these values through `webStartup`. Replacing those rows' `config` can break this wiring.
 4. `src/launcher-http.ts` strips terminal controls and recognizes `dsh web: <origin>/?token=<token>` with a nonempty URL-safe token. Only the current live child's launch line enables forwarding. The launcher suppresses lines containing `?token=` or `&token=` from relayed output. Listening on the inner port alone never establishes readiness. There is no separate launch-line timeout.
 5. On `SIGTERM` or `SIGINT` the launcher cancels helpers, clears readiness, signals the child and waits for close, escalating to `SIGKILL` after 30 seconds. It then closes the listener and removes the temporary directory. An unexpected core exit ends the launcher with failure. An approved replacement keeps the launcher running.
 
 ## Compose DSH without overwriting the profile
 
-The [rc.4 composer](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/boot/app-boot/src/profile-context.ts) reads bundle layers, the editable profile, home and invocation patches in that order. Passing administrative defaults as `--patch` would override the user.
+The [DSH composer](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/boot/app-boot/src/profile-context.ts) reads bundle layers, the editable profile, home and invocation patches in that order. Passing administrative defaults as `--patch` would override the user.
 
 To implement [Cordis precedence](/api/cordis), the `dsh-app-boot` hook adds synthetic `cloud-dsh-global` and `cloud-dsh-user` layers after the real bundles in `loadProfileDirectory()`. Both use DSH's overlay parser. The CLI boot hook excludes these layers from `startedBundles`. Discovery, runtime and the native editor see the same inherited settings. A core-only restart reuses the snapshot.
 
-The image's final `bun.patch.yml` enables `hmr` with `root: []`. Upstream can still append its telemetry disable patch. [App boot](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/boot/app-boot/README.md) can skip an unavailable bundle or warn about an optional plugin. Invalid profile patches or failure of an enabled required entry can prevent startup. The compiler treats skipped bundles more conservatively than DSH itself.
+The image's final `bun.patch.yml` enables `hmr` with `root: []`. Upstream can still append its telemetry disable patch. [App boot](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/boot/app-boot/README.md) can skip an unavailable bundle or warn about an optional plugin. Invalid profile patches or failure of an enabled required entry can prevent startup. The compiler treats skipped bundles more conservatively than DSH itself.
 
 ## Browser integration
 
@@ -69,6 +71,8 @@ The host registers `chrome-devtools` with `mcpManager` over stdio. Chrome DevToo
 `workspace-image/tests/` uses local fixtures, mock endpoints and fragments of published code. `deploy/tests/stack.test.ts` exercises candidate images with fixture login, manual cookie handling and a real `$events` exchange. Neither simulates browser cookie policy across an external provider redirect. In particular, [rc.4 source checks](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/connection/src/api-request-trust.ts) refuse `Sec-Fetch-Site: cross-site`. The launcher forwards this header. Verify a real login into an already running workspace as well as a cold visit: a `403` on the first root request never reaches the `401` exchange.
 
 Fixture and stack tests do not establish Linux Chrome execution, Voice Input preparation, full interactive session restoration or browser reconnection across a live routed replacement.
+
+A local macOS arm64 AOT smoke check on DSH `0.4.0-alpha.1` verified stock core compilation, the CLI version, launcher readiness and the idle presence report. The run warned about a missing signed macOS computer-use helper. The Linux amd64 image and the interactive checks were not verified for this release.
 
 ## Replacement checklist
 

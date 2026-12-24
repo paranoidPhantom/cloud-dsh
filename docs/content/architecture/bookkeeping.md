@@ -7,7 +7,7 @@ Consider a workspace with a hidden browser tab, an open terminal and a job sched
 
 ## Attach to the host
 
-`workspace-image/src/hooks.ts` modifies the pinned CLI boot chunk. With `CLOUD_DSH_GENERATION` set, the CLI calls `hostCtx.plugin(bookkeeping)` after registering `PluginPackages`. A Cordis overlay alone would create loader entries. Hiding a bundle in the [rc.4 plugin UI](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-plugin-manager/README.md) would still leave it in the [manager's inventory](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/boot/plugin-manager/README.md).
+`workspace-image/src/hooks.ts` modifies the pinned CLI boot chunk. With `CLOUD_DSH_GENERATION` set, the CLI calls `hostCtx.plugin(bookkeeping)` after registering `PluginPackages`. A Cordis overlay alone would create loader entries. Hiding a bundle in the [plugin UI](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/client/ui-plugin-manager/README.md) would still leave it in the [manager's inventory](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/boot/plugin-manager/README.md).
 
 Here `cloud-dsh-host` has no managed row, bundle or settings page. This separation prevents accidental management through DSH. It does not make a user's process or reports trusted by the controller.
 
@@ -41,9 +41,9 @@ The launcher publishes `update` in its temporary directory. The host serves [own
 
 When `llm` is available, `src/models.ts` uses the [workspace credential](/contracts/inference-auth) for [catalog discovery and inference](/contracts/inference). Without a token or with an explicitly empty URL it skips discovery. An omitted URL defaults to `http://llm-proxy:8080`. The first asynchronous request starts immediately; a timer refreshes every ten seconds. Discovery rejects redirects and times out after five seconds. It checks the API, credential variable, models array, display name and base URL before prefixing route IDs.
 
-The adapter retains a separate catalog. Unchanged data requires no registration change. Changed data replaces routes through the registration handle; empty or failed discovery removes them. The image exposes a `PiAiAdapter` using rc.4's strict profile resolver, the workspace token and native attachment resolution. The hook reserves `cloud-dsh-` against personal pi-ai entries. The pi-ai transform also carries Gemini tool-call thought signatures through Chat Completions replay.
+The adapter retains a separate catalog. Unchanged data requires no registration change. Changed data replaces routes through the registration handle; empty or failed discovery removes them. The image exposes a `PiAiAdapter` using DSH's strict profile resolver, the workspace token and native attachment resolution. The hook reserves `cloud-dsh-` against personal pi-ai entries. The pi-ai transform also carries Gemini tool-call thought signatures through Chat Completions replay.
 
-The [Settings client](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-settings-models/README.md) already updates on `llm/adapters-updated`. The client hook renders active prefixed routes with an empty settings namespace as read-only **Managed** cards before editor lookup. It does not create profile entries or fetch another catalog. Personal providers keep their own settings. The proxy authorizes each actual request.
+The [Settings client](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/packages/client/ui-settings-models/README.md) already updates on `llm/adapters-updated`. The client hook renders active prefixed routes with an empty settings namespace as read-only **Managed** cards before editor lookup. It does not create profile entries or fetch another catalog. Personal providers keep their own settings. The proxy authorizes each actual request.
 
 ## Replacement checklist
 

@@ -90,7 +90,7 @@ DSH reserves the `cloud-dsh-` prefix for managed provider routes. Only the DSH r
 | `upstreams.<id>.headers` | Operator-controlled request headers. `${NAME}` reads the proxy environment. `{uid}` inserts the authenticated user's ID, not a caller-supplied header. |
 | `vproviders.<id>.enabled` | Default entitlement. Set explicitly for each vprovider. This is the only field a scoped override can change. |
 | `vproviders.<id>.displayName` | Name shown to users in DSH. |
-| `vproviders.<id>.models` | List of public model entries using [DSH pi-ai model fields](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/config-catalog.md). `id` is the public alias and `name` is the display label. Discovery also includes `contextWindow`, `maxTokens`, `input` and boolean `reasoning` when present. |
+| `vproviders.<id>.models` | List of public model entries using [DSH pi-ai model fields](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/docs/config-catalog.md). `id` is the public alias and `name` is the display label. Discovery also includes `contextWindow`, `maxTokens`, `input` and boolean `reasoning` when present. |
 | `models[].route` | Proxy-only mapping from that alias to a configured `upstream` and its exact `model` name. |
 
 Several vproviders may share an upstream. Models within one vprovider may route to different upstreams. For example, add a second service to `upstreams`, then give one model a `route.upstream` naming that service. Keep its public `id` stable to preserve the name users select and the key recorded in [usage](/api/usage).

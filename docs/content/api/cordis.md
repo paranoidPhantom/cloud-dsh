@@ -48,7 +48,7 @@ To add a new row, use `insert:`. For example, if `dsh-hello-plugin` is already i
       name: dsh-hello-plugin
 ```
 
-Without `insert:`, Cordis looks for an existing `hello` row even if you supply `name`. If none exists, it skips the update with `patch: entry "hello" not found`. The workspace can still start. See the [native Cordis patch format](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/user/develop/basic/publish.md).
+Without `insert:`, Cordis looks for an existing `hello` row even if you supply `name`. If none exists, it skips the update with `patch: entry "hello" not found`. The workspace can still start. See the [native Cordis patch format](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-alpha.1/docs/user/develop/basic/publish.md).
 
 An insertion does not install a package. Use [starter plugins](/api/controller) for a new home or install the dependency in an existing profile. A bundle that already inserts its own row needs no second insertion.
 
