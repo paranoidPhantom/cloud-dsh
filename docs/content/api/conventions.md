@@ -45,7 +45,9 @@ The reference deployment shares `config/allowed_ids` between authentication, the
 
 An empty list admits nobody. Admission lets a user sign in without requiring scoped configuration. Removing `123` revokes new authenticated access, [stops the workspace](/api/controller#revoke-a-users-workspace) and denies new managed inference for that UID even with a previously issued token. The services observe changes independently. Don't assume the file replacement instantly ends open connections or cancels dispatched generations.
 
-Blank lines are ignored. An invalid UID invalidates the whole file. If a configured registry is missing, unreadable or invalid, deny admission, wakes and managed inference until recovery. The controller withdraws routes but preserves running containers. An I/O failure is not a revocation order.
+Use UTF-8 lines separated by LF or CRLF. Blank and whitespace-only lines are ignored. Other lines are not trimmed: spaces around a UID, comments and invalid UIDs invalidate the whole file for core readers. Duplicate UIDs do not grant extra access. **Order matters:** the [optional admin panel](/guides/administration) gives the first nonblank UID administrative access.
+
+If a configured registry is missing, unreadable or invalid, the controller and proxy deny new wakes and managed inference once they observe the failure. The controller withdraws routes but preserves running containers. An I/O failure is not a revocation order. Do not rely on the sign-in provider to parse malformed files the same way. See [admission outcomes](/contracts/admission).
 
 When a deployment intentionally omits the registry, the authentication layer decides admission. The controller and proxy cannot observe a later login revocation. Existing workspaces and issued inference tokens remain usable independently of login until stopped or denied by policy.
 
@@ -55,7 +57,7 @@ When a deployment intentionally omits the registry, the authentication layer dec
 2. Write the **complete** new document to a temporary file in the same directory.
 3. Rename it over the destination. Do not edit a watched file in place.
 
-Within each `.config.yml` namespace, apply built-in defaults, then global settings, then scoped overrides. Merge mappings recursively. Replace lists and scalar values. Omitted fields inherit. Each service defines which fields a scoped file may set. [Cordis](/api/cordis) uses its own patch rules instead.
+Within each `.config.yml` namespace, apply built-in defaults, then global settings, then scoped overrides. Merge mappings recursively. Replace lists and scalar values. Omitted fields inherit. Each service defines which fields a scoped file may set. [Cordis](/api/cordis) uses its own patch rules instead. Keep values portable between YAML and JSON. Do not rely on custom tags or aliases being accepted by all readers.
 
 There is no transaction across files. For example, publishing a new [status message](/api/workspace) does not change [inference access](/api/llm-proxy). Removing a scoped file restores global defaults, which **can grant access**.
 

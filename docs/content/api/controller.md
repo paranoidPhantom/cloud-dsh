@@ -33,19 +33,19 @@ The timeout applies to existing workspaces. The plugin list only applies when in
 | Key | Meaning |
 | --- | --- |
 | `sleep.enabled` | Defaults to `true`. Set to `false` to keep the workspace running. A global `false` keeps already provisioned users running; it does not enumerate potential users. |
-| `sleep.timeout` | Idle time before sleep. Defaults to `5m`. Use a positive integer followed by `s`, `m` or `h`. Ignored when sleep is disabled. |
+| `sleep.timeout` | Idle time before sleep. Defaults to `5m`. Use a string matching `^[1-9][0-9]*[smh]$`, at most 9,007,199,254,740,991 seconds after conversion. Validated even when sleep is disabled; then it has no scheduling effect. |
 | `defaultPlugins` | List of nonempty starter package specifications. Defaults to `[]`. Set `[]` to replace an inherited list with no starter plugins. |
 | `status-reporting` | Optional mapping for [workspace extensions](/api/workspace). Informational only. |
 
 Both global and scoped files use the same settings. See [inheritance](/api/conventions). A user does not need a scoped file to get a workspace.
 
-Publish complete files by atomic replacement. The controller watches for changes and reconciles every 10 seconds. Unknown settings outside `status-reporting`, incorrect types and malformed documents are invalid. The controller keeps each affected user's last valid settings and administrative patches in memory. Without a previous valid snapshot, including after a controller restart, it blocks provisioning and routing for that user until repaired. A missing file restores inheritance.
+Publish complete files by atomic replacement. The controller watches for changes and also checks periodically. A present file must be a mapping; use `{}` rather than an empty document. Unknown settings outside `status-reporting`, incorrect types and malformed documents are invalid. Use booleans for `enabled` and strings containing at least one non-whitespace character for plugins. The controller keeps each affected user's last valid settings and administrative patches in memory. Without a previous valid snapshot, including after a controller restart, it blocks provisioning and routing for that user until repaired. A missing file restores inheritance.
 
 ## What keeps a workspace awake?
 
-The idle countdown starts when the last blocker clears. A connected DSH tab counts, even when hidden or minimized. So do running or pending turns, unsettled jobs, open terminals, and essential startup or compilation work. An idle shell prompt in a running terminal counts as work.
+The idle countdown starts when the controller observes a ready, idle workspace. A connected DSH tab counts, even when hidden or minimized. So do running turns, queued input, running or stopping jobs, running terminals, and essential startup or compilation work. An idle shell prompt in a running terminal counts as work.
 
-A future schedule alone does not keep a workspace awake. The controller wakes it **30 seconds before** the next execution and keeps it awake through that window. A missed wake starts as soon as the controller recovers. DSH decides which scheduled tasks to deliver.
+A future schedule alone does not keep a workspace awake. The controller attempts a wake once the next saved execution is **30 seconds or less away**, including overdue deadlines on recovery. It also blocks idle sleep in that window. This does not guarantee a precise start time or readiness by the deadline. DSH decides which scheduled tasks to deliver.
 
 Sleep stops the container without deleting files. Opening DSH or reconnecting an existing browser tab wakes it. A new visit during shutdown cancels a pending sleep or waits for a committed shutdown and wakes the workspace again. Missing, invalid or stale presence resets the idle countdown and leaves the workspace running.
 
