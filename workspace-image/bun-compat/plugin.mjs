@@ -331,6 +331,20 @@ export default { requireBuiltin };`,
         loader: 'js',
       };
     });
+    build.onLoad({ filter: /^(?!.*\$bunfs).*dsh-attachment-local\/lib\/index\.js$/ }, (args) => {
+      const anchor = 'const requireSharp = createLazyRequire("sharp", import.meta.url);';
+      const code = load(args.path);
+      if (!code.includes(anchor)) throw new Error(`bun-compat: Sharp lazy loader missing in ${args.path}`);
+      return { contents: code.replace(anchor, 'const requireSharp = () => require("sharp");'), loader: 'js' };
+    });
+    build.onResolve({ filter: /^@img\/sharp-.*\/sharp\.node$/ }, (args) => {
+      if (!args.importer.endsWith('/sharp/dist/sharp.cjs')) return undefined;
+      try {
+        return { path: Bun.resolveSync(args.path, dirname(args.importer)), external: true };
+      } catch {
+        return { path: args.path, external: true };
+      }
+    });
     build.onLoad({ filter: /^(?!.*\$bunfs).*dsh-client-modules\/lib\/index\.js$/ }, (args) => {
       if (args.path.startsWith('/$bunfs/') || !existsSync(args.path)) return undefined;
       return {
