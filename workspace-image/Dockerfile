@@ -26,6 +26,6 @@ RUN bun workspace-image/src/image.ts \
 WORKDIR /home/node
 USER node
 RUN test -r /opt/dsh/stock/manifest \
-    && test "$(dsh --version)" = '0.3.0-rc.4' && pnpm --version
+    && test "$(dsh --version)" = '0.4.0-alpha.1' && pnpm --version
 EXPOSE 3080
 ENTRYPOINT ["dumb-init", "--single-child", "--", "/usr/local/bin/dsh-start"]

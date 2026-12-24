@@ -13,16 +13,16 @@ test('SenseVoice preparation starts standalone Bun with the installed worker, no
     worker: fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.js", import.meta.url))
   };
   return [process.execPath, paths.worker, JSON.stringify(paths)]`
-  const patched = transform(name, '0.3.0-rc.4', source)
+  const patched = transform(name, '0.4.0-alpha.1', source)
   const worker = `/opt/dsh/node_modules/${name}/lib/worker.js`
   expect(new Function(patched)()).toEqual(['/usr/local/bin/bun', worker, JSON.stringify({ worker })])
-  expect(() => transform(name, '0.3.0-rc.4', source.replace('./worker.js', './other.js'))).toThrow(/anchor/)
+  expect(() => transform(name, '0.4.0-alpha.1', source.replace('./worker.js', './other.js'))).toThrow(/anchor/)
 })
 
 test('Bun HMR requires active entries and preserves native restart reasons', () => {
   const source = `const restartReason = compared === void 0 || unavailable ? "module-comparison" : result.restartReason;
     return restartReason;`
-  const reconcile = new Function('compared', 'unavailable', 'result', 'requiredIds', transform('@deepseek-ai/dsh-hmr', '0.3.0-rc.4', source))
+  const reconcile = new Function('compared', 'unavailable', 'result', 'requiredIds', transform('@deepseek-ai/dsh-hmr', '0.4.0-alpha.1', source))
   const row = { options: { id: 'tool' }, fiber: { state: 2 } }
   const host = { ctx: { loader: { entries: () => [row] } } }
   expect(reconcile.call(host, {}, true, {}, ['tool'])).toBeUndefined()
@@ -79,7 +79,7 @@ test('Models settings shows live managed routes without a profile or editor and 
   // The published client joins adapter-only routes with an empty settings namespace.
   const source = `const configured=state.rows.filter(row=>row.configured);
     return configured.map(row=>{const target=targetOf(row);return target})`
-  const patched = transform(name, '0.3.0-rc.4', source)
+  const patched = transform(name, '0.4.0-alpha.1', source)
   const render = new Function('state', 'targetOf', 'react', 'ModelsSection_module_css_default', patched)
   const react = { createElement: (tag: string, props: object, ...children: unknown[]) => ({ tag, ...props, children }) }
   const personal = { configured: true, entry: { provider: 'personal', settingsNs: 'llm-pi-ai' } }
@@ -99,7 +99,7 @@ test('Models settings shows live managed routes without a profile or editor and 
   expect(cards()).toEqual(['edit:personal'])
   state.rows = [personal]
   expect(cards()).toEqual(['edit:personal'])
-  expect(() => transform(name, '0.3.0-rc.4', source + source)).toThrow(/anchor/)
+  expect(() => transform(name, '0.4.0-alpha.1', source + source)).toThrow(/anchor/)
 })
 
 test('Linux discovery skips unavailable platform rows and includes custom group modules without executing expressions', () => {
@@ -116,8 +116,8 @@ test('native patch lists follow bundles and precede user settings without changi
     for (const name of ['global', 'user']) writeFileSync(join(root, name + '.cordis.yml'), name)
     const layers = defaults(root, path => [readFileSync(path, 'utf8')])
     expect(['bundle', ...layers.flatMap(layer => layer.patches), 'profile', 'home']).toEqual(['bundle', 'global', 'user', 'profile', 'home'])
-    expect(() => transform('@deepseek-ai/dsh-app-boot', '0.3.0-rc.5', '')).toThrow(/version/)
-    expect(() => transform('@deepseek-ai/dsh-app-boot', '0.3.0-rc.4', 'changed upstream')).toThrow(/anchor/)
+    expect(() => transform('@deepseek-ai/dsh-app-boot', '0.3.0-rc.4', '')).toThrow(/version/)
+    expect(() => transform('@deepseek-ai/dsh-app-boot', '0.4.0-alpha.1', 'changed upstream')).toThrow(/anchor/)
   } finally { rmSync(root, { recursive: true }) }
 })
 

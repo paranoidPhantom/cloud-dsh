@@ -2,10 +2,10 @@
   "name": "cloud-dsh-runtime",
   "private": true,
   "dependencies": {
-    "@deepseek-ai/dsh": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-llm-pi-ai": "0.3.0-rc.4",
-    "@earendil-works/pi-ai": "1.9.0",
+    "@deepseek-ai/dsh": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.4.0-alpha.1",
+    "@earendil-works/pi-ai": "1.11.0",
     "chrome-devtools-mcp": "1.16.0"
   },
-  "overrides": { "@earendil-works/pi-ai": "1.9.0" }
+  "overrides": { "@earendil-works/pi-ai": "1.11.0" }
 }

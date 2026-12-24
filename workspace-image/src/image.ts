@@ -11,7 +11,7 @@ for (const id of ['dsh', 'dsh-app-boot', 'dsh-hmr', 'dsh-plugin-manager', 'dsh-a
   if (id === 'dsh-experimental-speech-to-text-sensevoice') files.push(`${pkg}/lib/worker.js`)
   const manifest = JSON.parse(readFileSync(`${pkg}/package.json`, 'utf8'))
   const file = pkg + (id === 'pi-ai' ? '/dist/api/openai-completions.js'
-    : id === 'dsh' ? '/lib/profile-boot-CNviJeja.js'
+    : id === 'dsh' ? '/lib/profile-boot-Dpu3FVYA.js'
     : id === 'dsh-client-ui-settings-models' ? '/lib/client.js' : '/lib/index.js')
   const patched = transform(name, manifest.version, readFileSync(file, 'utf8'))
   new Bun.Transpiler({ loader: 'js' }).transformSync(patched)

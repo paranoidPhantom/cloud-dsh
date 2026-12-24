@@ -1,10 +1,10 @@
 // Anchors below refer to the published JavaScript, not the repository's TypeScript.
-export const version = '0.3.0-rc.4'
+export const version = '0.4.0-alpha.1'
 export const root = '/opt/dsh/workspace-image/src'
 export const inspector = '@deepseek-ai/dsh-experimental-inspector-profile'
 
 export function transform(name: string, installed: string, source: string) {
-  if (installed !== (name === '@earendil-works/pi-ai' ? '1.9.0' : version)) throw Error(`${name}: unsupported version ${installed}`)
+  if (installed !== (name === '@earendil-works/pi-ai' ? '1.11.0' : version)) throw Error(`${name}: unsupported version ${installed}`)
   function replace(from: string | RegExp, to: string) {
     const count = typeof from === 'string' ? source.split(from).length - 1 : source.match(from)?.length
     if (count !== 1) throw Error(`${name}: missing or ambiguous anchor ${from}`)
@@ -35,7 +35,7 @@ export function transform(name: string, installed: string, source: string) {
     replace('if (enabled) this.protectsManager(name);', 'if (enabled) { deferRemoval(this.profile.dir, name, true); this.protectsManager(name); }')
     replace('async selectBundle(name, enabled) {', `async selectBundle(name, enabled) {
 \t\t\tif (enabled && name === "${inspector}") throw Error("Experimental Inspector requires Node loader internals and is unsupported on Bun.");`)
-    // Use rc.4's install-over-existing update path. A deferred pnpm remove would otherwise block the upgrade.
+    // Use DSH's install-over-existing update path. A deferred pnpm remove would otherwise block the upgrade.
     replace('if (this.ownerContext.get("hmr") === void 0) {\n\t\t\t\tconst refusal = await approve();', 'if (process.versions.bun || this.ownerContext.get("hmr") === void 0) {\n\t\t\t\tconst refusal = await approve();')
     replace('if (this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known))', 'if (!options?.expected && this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known))')
     replace('if (Object.hasOwn(before, name) && this.ownerContext.get("hmr") === void 0) return;', `if (Object.hasOwn(before, name)) { result.restartReason = "module-comparison"; return; }`)
@@ -110,7 +110,7 @@ export function cloudAdapter(ctx, get, token) {
 }
 `
   } else if (name === '@earendil-works/pi-ai') {
-    // deepseek-harness dsh-v0.3.0-rc.4 patches/@earendil-works__pi-ai@1.9.0.patch
+    // deepseek-harness dsh-v0.4.0-alpha.1 patches/@earendil-works__pi-ai@1.11.0.patch
     replace('let delta = "";\n                            const input = state.input;', `const geminiThoughtSignature = toolCall.extra_content?.google?.thought_signature;
                             if (typeof geminiThoughtSignature === "string" && geminiThoughtSignature.length > 0) {
                                 block.thoughtSignature = geminiThoughtSignature;
