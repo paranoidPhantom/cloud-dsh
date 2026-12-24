@@ -4,7 +4,7 @@ Build and operate the panel as its own Compose project on the core Docker host. 
 
 ## Connect once
 
-1. Set up the [core deployment](../docs/content/implementation/deployment.md). Put the trusted operator's UID first in `deploy/config/allowed_ids`. This account controls upstream destinations and must be trusted with proxy credentials. Do not run untrusted code in its workspace: the browser origin is shared.
+1. Set up the [core deployment](../docs/content/guides/deployment.md). Put the trusted operator's UID first in `deploy/config/allowed_ids`. This account controls upstream destinations and must be trusted with proxy credentials. Do not run untrusted code in its workspace: the browser origin is shared.
 2. From the repository root, create a dedicated internal network and product environment:
 
    ```sh
@@ -27,7 +27,7 @@ Build and operate the panel as its own Compose project on the core Docker host. 
    (cd deploy && docker compose up -d --no-deps auth-proxy controller)
    ```
 
-   If upgrading from the bundled panel, stop the old core `admin` container before starting the new one. Never run two policy writers against the same files.
+   Never run two policy writers against the same files. See [administration](../docs/content/guides/administration.md) for day-to-day operations.
 
 Sign in and open `/admin/`. Check that a second admitted UID cannot open the panel. Only the auth proxy and `admin` should join the external network. Never expose port 3000: the panel trusts the proxy to overwrite the identity header. The proxy override replaces the embedded auth YAML; rerun the Compose test after changing core login settings.
 

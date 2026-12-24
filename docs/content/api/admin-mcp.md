@@ -3,13 +3,13 @@ title: Admin MCP
 description: Connect a remote MCP client to the admin panel using Telegram sign-in.
 ---
 
-Add `https://dsh.example.com/api/mcp` to ChatGPT, Claude, or OpenCode as a remote MCP server. Choose OAuth, open the sign-in link, and sign in with Telegram as the current administrator. If you already have a browser session, you can go directly to the consent screen. No API key or Telegram credential goes into the MCP client.
+Open **MCP** in the [admin panel](/guides/administration) and copy the URL, for example `https://dsh.example.com/api/mcp`. Add it as a remote MCP server in your client. Choose OAuth, follow the sign-in link and sign in with Telegram as the current administrator. An existing session can take you straight to consent. Never enter a Telegram credential or upstream API key in the client.
 
-This contract applies to deployments that enable the optional [admin panel](/implementation/deployment#admin-panel). Use the exact `/api/mcp` URL, without a trailing slash. The endpoint uses Streamable HTTP with server-sent events, not the original MCP SSE transport. It supports the `2025-11-25` and `2026-07-28` protocol revisions without persistent transport sessions.
+Use the exact `/api/mcp` URL without a trailing slash. Select **Streamable HTTP**, not the original SSE transport. The server streams responses without persistent transport sessions. Check your client's support for [protocol revisions and OAuth discovery](/contracts/admin-mcp#transport) before relying on a particular ChatGPT, Claude or OpenCode integration.
 
 ## Grant permissions
 
-Each connection has its own grant. On the consent screen, check the client's callback hostname and choose the permissions to delegate:
+Check the callback host, not just the self-reported client name. Each connection has its own grant. Choose only the permissions you need:
 
 | Scope | Allows |
 | --- | --- |
@@ -19,16 +19,28 @@ Each connection has its own grant. On the consent screen, check the client's cal
 
 Read access is selected by default. Write access requires explicit consent. **Treat inference configuration access as access to inference credentials.** A client that can set an upstream destination and reference a credential can send that credential to another destination. Only grant it to a client you trust with those credentials.
 
-MCP edits use the same validation, conflict checks and file publication rules as the panel. Tool results never return literal upstream header values or raw upstream error bodies. Tools cannot execute commands or read arbitrary files.
+## Try a read, then an edit
+
+Ask the client to call `list_users` with `{}`. With read access, `structuredContent.data.users` lists the admitted UIDs in registry order. The first UID is the administrator. To inspect `456`, call `get_user` with `{"uid":"456"}`. For recent upstream failures use `get_usage_errors` with the same argument. Literal headers and raw upstream error bodies are hidden.
+
+To keep `456` awake with `admin:users`, copy `structuredContent.data.sleep.version` from `get_user` into the `set_sleep_policy` arguments:
+
+```json
+{"uid":"456","version":"<sleep.version>","sleep":{"enabled":false}}
+```
+
+This replaces the entire sleep override, including any custom timeout. Expect `structuredContent.saved: true`. Read again with `get_user` to check the stored value. To restore inheritance, use the new sleep version and `"sleep": {}`. Read permission is separate from write permission.
+
+If a tool reports a conflict, read the affected section again and review changes before retrying. A `null` section is unavailable, not empty. A permission error requires new consent. See the [complete tool catalog](/contracts/admin-mcp#tool-catalog) for arguments, revisions and results. Tools cannot execute commands or read arbitrary files.
 
 ## Disconnect a client
 
-Open the panel's **MCP** section to view or revoke connections. Revoking a grant denies subsequent requests and refreshes with its credentials. Signing out of the admin website does not revoke MCP connections.
+Open `/admin/mcp/` to review names, creation dates and granted permissions. Choose **Revoke** for one connection or **Revoke all**. Revocation denies subsequent requests and refreshes with those credentials. Signing out of the website does not revoke connections.
 
-Only the first UID in the [admission registry](/api/conventions#admit-or-revoke-a-user) can grant or use MCP access. If the administrator changes, the old administrator's tokens stop authorizing requests even before their expiry. If the registry is missing, invalid, or unreadable, access fails closed.
+Only the first UID in the [admission registry](/api/conventions#admit-or-revoke-a-user) can grant or use access. Changing the first UID blocks the old administrator's tokens without deleting the grants. Revoke unwanted grants before transfer. A missing, empty, invalid or unreadable registry denies access.
 
 ## Discover authorization
 
-Unauthenticated MCP requests receive `401` with a Bearer challenge pointing to `/.well-known/oauth-protected-resource/api/mcp`, not an HTML login redirect. The metadata names the exact MCP URL as its resource and advertises the same origin as its authorization server. The authorization server advertises its endpoints at `/.well-known/oauth-authorization-server`.
+An unauthenticated request should return `401` with a Bearer challenge. If the client gets a login page, check the exact path and the [deployment overlay](/guides/administration#connect-the-optional-panel).
 
-Clients use OAuth authorization code with S256 PKCE and can register automatically. Telegram authenticates the administrator in the browser. The MCP client receives a separate access token for this resource and sends it in the `Authorization: Bearer` header. The service does not accept a Telegram token, a browser session cookie, or an identity header as an MCP credential.
+For a custom client, follow [discovery and dynamic registration](/contracts/admin-mcp#addressing-and-discovery). Use authorization code with S256 PKCE and send the resulting resource token as `Authorization: Bearer <token>`. Keep the latest rotated refresh token. Reusing a consumed one can invalidate the entire connection. Browser cookies, identity headers and Telegram tokens do not authenticate MCP.

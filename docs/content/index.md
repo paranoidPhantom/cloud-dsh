@@ -1,14 +1,20 @@
 ---
-title: cloud-dsh rewrite specification
-description: Configure persistent DeepSeek Harness workspaces and understand how the controller, workspace image and optional inference proxy work together.
+title: cloud-dsh
+description: Run persistent DeepSeek Harness workspaces, manage access and replace services using documented interfaces.
 ---
 
 ::u-container{class="max-w-4xl py-10"}
-# cloud-dsh rewrite specification
+# cloud-dsh
 
 cloud-dsh hosts a persistent DeepSeek Harness (DSH) workspace for each authenticated user. An operator can offer shared models, keep selected workspaces running, or connect a policy application without modifying DSH.
 
-**Draft, not a deployment manual.** These pages describe the rewrite. An [admin panel](/implementation/deployment#admin-panel) can run separately. The examples below also work with hand-written files.
+In the reference stack, sign in with Telegram and open DSH at one HTTPS address. The first visit starts a container. Once it is ready, the router sends HTTP and WebSocket traffic straight to it. An idle workspace can sleep and return with the same files on a visit or for scheduled work.
+
+## Run and operate
+
+- [Deploy on one Docker host](/guides/deployment) or [obtain coordinated images](/guides/distribution).
+- [Manage users with the optional admin panel](/guides/administration) or [connect your own policy writer](/guides/integrating-business-logic). Hand-written files also work.
+- [Trace a request](/architecture/overview) through the running system. [Review trust boundaries](/architecture/networking) and [identify data to retain](/architecture/storage).
 
 ## Configure a workspace
 
@@ -22,20 +28,13 @@ cloud-dsh hosts a persistent DeepSeek Harness (DSH) workspace for each authentic
 | Show a plan or limit inside DSH | [Workspace integration](/api/workspace) |
 | Connect an MCP client to the admin panel | [Admin MCP](/api/admin-mcp) |
 
-The API pages own the external contract. Start with the [business logic example](/guides/integrating-business-logic) to see how the files work together.
+## Deployment limits
 
-## Build the platform
+Use this deployment with trusted collaborators. Separate storage and networks do not isolate browser origins. Workspace code can access that user's files and managed inference credential. The controller has Docker access and does not set per-workspace CPU, memory or process limits.
 
-Read [architecture](/implementation/architecture) first. Then follow the lifecycle through the [controller](/implementation/controller), [workspace image](/implementation/workspace-image), [bookkeeping](/implementation/bookkeeping) and [core replacement](/implementation/compilation). The [LLM proxy](/implementation/llm-proxy) is optional. [Deployment](/implementation/deployment) and [distribution](/implementation/distribution) cover the reference stack and private images.
+This is not a multi-host scheduler. A scheduled wake is an attempt to start a workspace, not a task delivery guarantee. Policy files reload independently. Proxy counters can lag or lose buffered updates; they are not a hard spending limit.
 
-The optional admin panel implements the [Admin MCP transport and authorization](/implementation/admin-mcp) separately from the core services.
+## Replace a service
 
-## Verification gates
-
-- Check [registry failures and revocation](/api/conventions#admit-or-revoke-a-user) across authentication, routing and inference.
-- Verify Cordis order, provider integration and hidden bookkeeping against the pinned DSH `0.3.0-rc.4` image, not just upstream documentation.
-- Check [usage](/api/usage) against interrupted generations and unusually large error bodies.
-- Exercise [sleep claims](/implementation/bookkeeping) and [cached core replacement](/implementation/compilation) with real clients and scheduled work.
-
-The implementation pages describe the target design. Check the corresponding tests before relying on a feature in a deployment.
+Start with the [contract map and black-box scenarios](/contracts/overview). Each component's architecture page links to the interfaces it consumes and provides. For example, [sleep negotiation](/contracts/sleep) defines what to observe in shared files, routing and container state without calling controller or workspace internals.
 ::
