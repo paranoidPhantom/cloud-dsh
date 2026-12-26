@@ -24,6 +24,19 @@ export const bookkeeping = {
     })
     ctx.on('webserver/index-inject', (rows: unknown[]) => rows.push({ kind: 'script', placement: 'body', text: notice }))
     ctx.inject(['webServer'], (host: any) => {
+      // Browser callbacks must use the launcher's public origin, not the internal listener.
+      host.effect(() => {
+        const server = host.webServer
+        const origin = process.env.DSH_PUBLIC_URL!
+        const previous = Object.getOwnPropertyDescriptor(server, 'getOrigin')
+        const getOrigin = () => origin
+        server.getOrigin = getOrigin
+        return () => {
+          if (Object.getOwnPropertyDescriptor(server, 'getOrigin')?.value !== getOrigin) return
+          if (previous) Object.defineProperty(server, 'getOrigin', previous)
+          else delete server.getOrigin
+        }
+      })
       host.effect(() => host.webServer.register({
         kind: 'exact', path: '/_cloud-dsh/update', auth: 'required',
         handler(req: any, res: any, peer: any) {
