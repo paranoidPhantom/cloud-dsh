@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { composeEntries, loadProfile, loadProfileDirectory, readProfilePatches, PROFILE_COMPATIBILITY_FILENAME } from '@deepseek-ai/dsh-app-boot'
 import { OPTIONAL_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { bunCompatPlugin } from '/usr/local/lib/bun-compat/plugin.mjs'
-import { digest, plugins } from './core'
+import { digest, pluginExports, plugins } from './core'
 import { inspector } from './hooks'
 import { buildKey, cachedBuilds, type Code } from './cache'
 import { publish, read, restorePaths } from './profile'
@@ -102,6 +102,12 @@ try {
     if (pkg === '/') continue
     const manifest = read(join(pkg, 'package.json'))
     resources.add(join(pkg, 'package.json'))
+    if (buildingStock) {
+      for (const path of pluginExports(pkg, manifest.exports)) {
+        entries.add(path)
+        resources.add(path)
+      }
+    }
     if (manifest.dsh?.client) {
       const client = manifest.exports?.['./client']
       const file = typeof client === 'string' ? client : client?.default

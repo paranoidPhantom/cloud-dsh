@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export async function firstHome(home: string, plugins: string[], install: (spec: string) => Promise<void>) {
@@ -26,6 +26,20 @@ export function plugins(rows: Row[], includeDisabled = false): Row[] {
     const nested = (row.config as { plugins?: Row[] })?.plugins
     if (row.name === '@deepseek-ai/dsh-agent-preset' && Array.isArray(nested)) return [row, ...plugins(nested, includeDisabled)]
     return [row]
+  })
+}
+
+// DSH can insert rows at runtime that no bundle names, such as @deepseek-ai/dsh-mcp-manager/server.
+// Find a package's exported plugin modules without importing them.
+export function pluginExports(dir: string, exports: unknown): string[] {
+  if (!exports || typeof exports !== 'object') return []
+  return Object.entries(exports).flatMap(([key, value]) => {
+    const file = typeof value === 'string' ? value : value?.default
+    if (key === './client' || key.includes('*') || typeof file !== 'string' || !/\.m?js$/.test(file)) return []
+    const path = join(dir, file)
+    if (!existsSync(path)) return []
+    const found = new Bun.Transpiler({ loader: 'js' }).scan(readFileSync(path, 'utf8')).exports
+    return found.includes('apply') ? [realpathSync(path)] : []
   })
 }
 

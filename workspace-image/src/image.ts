@@ -5,7 +5,7 @@ import { root, transform, version } from './hooks'
 
 // Executed only while constructing the image. Local and user-installed packages are never rewritten.
 const files: string[] = []
-for (const id of ['dsh', 'dsh-app-boot', 'dsh-hmr', 'dsh-plugin-manager', 'dsh-api-gateway', 'dsh-schedule', 'dsh-experimental-speech-to-text-sensevoice', 'dsh-llm-pi-ai', 'dsh-client-ui-settings-models', 'pi-ai']) {
+for (const id of ['dsh', 'dsh-app-boot', 'dsh-config-editor', 'dsh-hmr', 'dsh-plugin-manager', 'dsh-api-gateway', 'dsh-schedule', 'dsh-experimental-speech-to-text-sensevoice', 'dsh-llm-pi-ai', 'dsh-client-ui-settings-models', 'pi-ai']) {
   const name = (id === 'pi-ai' ? '@earendil-works/' : '@deepseek-ai/') + id
   const pkg = '/opt/dsh/node_modules/' + name
   if (id === 'dsh-experimental-speech-to-text-sensevoice') files.push(`${pkg}/lib/worker.js`)

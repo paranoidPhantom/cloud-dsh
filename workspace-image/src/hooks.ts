@@ -16,7 +16,15 @@ export function transform(name: string, installed: string, source: string) {
     replace('const patches = options.userLayer !== false && existsSync(patchPath)', `layers.push(...defaults(process.env.CLOUD_DSH_DEFAULTS || '/etc/cloud-dsh', path => loadOverlayPatches(binName, path)));
 \tconst patches = options.userLayer !== false && existsSync(patchPath)`)
     replace('const { patches: previous = [], ...includeConfig } = entry.options.config;', `const { patches: previous = [], ...includeConfig } = entry.options.config;
-\t\tif (!withResolution && !reconcileAllowed(composeEntries([previous]), composeEntries([patches]))) throw Error('Plugin update pending; retry settings after restart');`)
+\t\tif (options.beforeEdit && !reconcileAllowed(composeEntries([previous]), composeEntries([patches]))) throw Error('Plugin update pending; retry settings after restart');`)
+    replace('async function reconcileProfilePatches(ctx, patches, binName, requiredIds = []) {', 'async function reconcileProfilePatches(ctx, patches, binName, requiredIds = [], beforeEdit = false) {')
+    replace('recompose(ctx, patches, binName, { requiredIds }, false)', 'recompose(ctx, patches, binName, { requiredIds, beforeEdit }, false)')
+  } else if (name === '@deepseek-ai/dsh-config-editor') {
+    // Refuse a pending plugin update before the edit. The edit itself and its rollback may add or remove rows.
+    replace('async reconcile(patches, requiredIds = []) {', 'async reconcile(patches, requiredIds = [], beforeEdit = false) {')
+    replace('patches, "dsh", requiredIds);', 'patches, "dsh", requiredIds, beforeEdit);')
+    replace('await this.reconcile(beforePatches);', 'await this.reconcile(beforePatches, [], true);')
+    replace('await this.reconcile(patches);', 'await this.reconcile(patches, [], true);')
   } else if (name === '@deepseek-ai/dsh') {
     source = `import { bookkeeping } from "${root}/bookkeeping.ts";\n` + source
     replace('startedBundles: composed.profile.layers.map((layer) => layer.packageName),', `startedBundles: composed.profile.layers.filter(layer => layer.packageDir !== '/opt/dsh/workspace-image').map(layer => layer.packageName),`)

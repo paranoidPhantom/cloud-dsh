@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defaults, deferRemoval, finishRemovals, reconcileAllowed, restorePaths } from '../src/profile'
 import { transform } from '../src/hooks'
-import { plugins } from '../src/core'
+import { pluginExports, plugins } from '../src/core'
 import { notice } from '../src/notice'
 
 test('SenseVoice preparation starts standalone Bun with the installed worker, not the compiled CLI', () => {
@@ -144,6 +144,66 @@ test('native config edits cannot activate pending plugin changes, including lazy
   expect(plugins(initial).map(row => row.name)).toEqual(['@deepseek-ai/dsh-agent-preset', 'tool'])
   expect(reconcileAllowed(initial, [{ ...initial[0], config: { ...initial[0].config, order: 5 } }])).toBe(true)
   expect(reconcileAllowed(initial, [{ ...initial[0], config: { plugins: [] } }])).toBe(false)
+})
+
+test('config edits may add and remove rows but refuse to start while a plugin update is pending', async () => {
+  const boot = transform('@deepseek-ai/dsh-app-boot', '0.4.0-alpha.1', `
+    const patches = options.userLayer !== false && existsSync(patchPath);
+    async function reconcileProfilePatches(ctx, patches, binName, requiredIds = []) {
+      return (await recompose(ctx, patches, binName, { requiredIds }, false)).warnings;
+    }
+    async function recompose(ctx, patches, binName, options, withResolution) {
+      const entry = ctx;
+      const { patches: previous = [], ...includeConfig } = entry.options.config;
+      entry.options.config = { patches };
+      return { warnings: [] };
+    }`).split('\n').slice(1).join('\n')
+  const editor = transform('@deepseek-ai/dsh-config-editor', '0.4.0-alpha.1', `return {
+    async insert(beforePatches, patches) {
+      await this.reconcile(beforePatches);
+      await this.reconcile(patches, ['server']);
+    },
+    async synchronize(patches) {
+      await this.reconcile(patches);
+    },
+    async reconcile(patches, requiredIds = []) {
+      await reconcileProfilePatches(ctx, patches, "dsh", requiredIds);
+    },
+  }`)
+  const base = [{ id: 'web', name: 'web' }]
+  const added = [...base, { id: 'server', name: '@deepseek-ai/dsh-mcp-manager/server' }]
+  const ctx = { options: { config: { patches: base } } }
+  const host = new Function('ctx', 'reconcileAllowed', 'composeEntries', 'options', 'existsSync', 'patchPath', 'layers', 'defaults', 'loadOverlayPatches', 'binName', `${boot}\n${editor}`)(
+    ctx, reconcileAllowed, (layers: unknown[][]) => layers.flat(), {}, () => false, '', [], () => [], () => [], 'dsh')
+
+  await host.insert(base, added)
+  expect(ctx.options.config.patches).toEqual(added)
+  await host.reconcile(base)
+  expect(ctx.options.config.patches).toEqual(base)
+
+  const pending = [...base, { id: 'update', name: 'pending-plugin' }]
+  await expect(host.insert(pending, [...pending, added[1]])).rejects.toThrow('Plugin update pending')
+  await expect(host.synchronize(pending)).rejects.toThrow('Plugin update pending')
+  expect(ctx.options.config.patches).toEqual(base)
+})
+
+test('stock compilation finds exported plugin modules that no bundle names', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exports-'))
+  try {
+    writeFileSync(join(root, 'server.js'), 'function apply() {}\nexport { apply }')
+    writeFileSync(join(root, 'remote.js'), 'export default {}')
+    writeFileSync(join(root, 'client.js'), 'export function apply() {}')
+    const found = pluginExports(root, {
+      './server': { types: './server.d.ts', default: './server.js' },
+      './remote': './remote.js',
+      './client': './client.js',
+      './missing': './missing.js',
+      './src/*': './src/*',
+      './package.json': './package.json',
+    })
+    expect(found).toEqual([realpathSync(join(root, 'server.js'))])
+    expect(pluginExports(root, undefined)).toEqual([])
+  } finally { rmSync(root, { recursive: true }) }
 })
 
 test('relative file plugins keep their real home identity across isolated scans', () => {
